@@ -7,8 +7,8 @@
 <p><strong>所有无线外设的电量，一眼就好。</strong></p>
 
 <p>
-  专为 Windows 打造的轻量多品牌外设电量监控与鼠标快捷控制工具<br />
-  单文件绿色运行 · 无需管理员权限 · 无后台服务 · 离线无遥测 · ROG 无需安装 Armoury Crate
+  专为 Windows 打造的轻量多品牌外设电量监控与快捷控制工具<br />
+  单文件绿色运行 · 无需管理员权限 · 无独立后台服务 · 日常离线无遥测
 </p>
 
 <p>
@@ -55,17 +55,17 @@
   <tr>
     <td width="50%" valign="top">
       <h3>告别臃肿全家桶</h3>
-      鼠标、键盘、耳机、手柄来自不同品牌，不必为了看个电量装四五套驱动。X-Battery 单个原生可执行文件启动即用，不装后台常驻服务，也不必打开 Armoury Crate。
+      鼠标、键盘、耳机、手柄来自不同品牌，不必为了查看电量同时安装四五套大型厂商驱动。X-Battery 单个原生可执行文件启动即用，不常驻额外后台服务。
     </td>
     <td width="50%" valign="top">
       <h3>任务栏常驻，抬眼即见</h3>
-      通知区域左侧提供紧凑的任务栏电量条，直接显示多台设备类型、实时电量与充电状态；全屏游戏或自动隐藏任务栏时自动退让，单击即可展开快速查看面板。
+      任务栏支持紧凑电量条（可选左侧或右侧显示），直接展示多台设备图标、实时电量与充电状态；全屏应用或自动隐藏任务栏时自动退让，单击展开快速面板。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <h3>不只看电量，顺手调外设</h3>
-      托盘面板和详情页按设备能力提供 DPI 档位切换、自定义软件预设（1～4 档）、回报率调节以及 Windows 音量/麦克风静音控制；已适配 ROG 鼠标保留完整深度设置与配置备份。
+      托盘面板和详情页按设备能力提供 DPI 档位切换、软件预设（1～4 档）、回报率调节以及 Windows 音量/麦克风静音控制；部分支持型号还提供按键去抖、休眠、灯光及配置备份。
     </td>
     <td width="50%" valign="top">
       <h3>48 小时曲线与纯净隐私</h3>
@@ -97,8 +97,8 @@
         <img src="docs/images/perf-light.png" alt="鼠标 DPI 与性能控制" width="100%" />
       </picture>
       <br />
-      <strong>DPI 档位、回报率与深度设置</strong><br />
-      <sub>按型号开放 DPI 数值/档位、回报率、按键去抖、休眠及灯光按键配置</sub>
+      <strong>DPI 档位、回报率与性能设置</strong><br />
+      <sub>按设备能力开放 DPI 档位、回报率、按键去抖、休眠及灯光按键配置</sub>
     </td>
   </tr>
 </table>
@@ -114,14 +114,14 @@
 
 | 品类 | 已接入的品牌与协议 |
 | :--- | :--- |
-| **鼠标** | ASUS / ROG、Logitech 罗技、Rapoo 雷柏、VGN、VXE、ATK、Razer 雷蛇、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、Dareu 达尔优、EWEADN 前行者、DELUX 多彩、灵豹、HECATE、Lamzu、WLMouse、Pulsar、英菲克 Inphic |
-| **键盘** | ASUS / ROG、Logitech HID++、VGN / VXE、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、EWEADN 前行者、Veekos、CHERRY、Lofree 洛斐、GANSS 高斯、LANGTU 狼途 |
-| **耳机** | ATK、MCHOSE 迈从、EDIFIER 漫步者、MOONDROP 水月雨、XIBERIA 西伯利亚、FIFINE、Logitech 罗技、Sony INZONE、HyperX、SteelSeries Arctis、AKG、AULA 狼蛛、Razer 雷蛇 |
-| **手柄** | ASUS / ROG、Sony DualSense / DualSense Edge、8BitDo 八位堂、Flydigi 飞智、GameSir 盖世小鸡、MOJHON 墨将，以及支持 Windows XInput 电池上报的手柄 |
+| **鼠标** | Logitech 罗技、Razer 雷蛇、Rapoo 雷柏、ASUS / ROG、VGN、VXE、ATK、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、Dareu 达尔优、EWEADN 前行者、DELUX 多彩、灵豹、HECATE、Lamzu、WLMouse、Pulsar、英菲克 Inphic |
+| **键盘** | Logitech HID++、VGN / VXE、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、ASUS / ROG、EWEADN 前行者、Veekos、CHERRY、Lofree 洛斐、GANSS 高斯、LANGTU 狼途 |
+| **耳机** | Logitech 罗技、Razer 雷蛇、HyperX、SteelSeries Arctis、Sony INZONE、AKG、EDIFIER 漫步者、MOONDROP 水月雨、ATK、MCHOSE 迈从、AULA 狼蛛、XIBERIA 西伯利亚、FIFINE |
+| **手柄** | Sony DualSense / DualSense Edge、8BitDo 八位堂、Flydigi 飞智、GameSir 盖世小鸡、MOJHON 墨将、ASUS / ROG，以及支持 Windows XInput 电池上报的手柄 |
 | **标准 HID** | HID 描述符包含标准 Battery Strength 电量能力的设备（仅电量，不提供通用 DPI） |
 | **通用蓝牙** | Windows 系统设置已显示电量的经典蓝牙 / 双模设备（读取系统 PnP 缓存，不主动发包） |
 
-> **详细资料**：[多品牌兼容性](docs/COMPATIBILITY.md) · [ASUS / ROG 型号目录](docs/ROG_MODELS.md) · [雷柏 nRF54L 型号表](docs/RAPOO_MODELS.md) · [协议研究笔记](docs/PROTOCOLS.md)
+> **详细资料**：[多品牌兼容性说明](docs/COMPATIBILITY.md) · [协议研究笔记](docs/PROTOCOLS.md) · [雷柏 nRF54L 型号表](docs/RAPOO_MODELS.md) · [ASUS / ROG 型号目录](docs/ROG_MODELS.md)
 
 ---
 
@@ -131,14 +131,14 @@
 
 | 版本 | 获取方式 | 特点 |
 | :--- | :--- | :--- |
-| **Microsoft Store 版（推荐）** | [前往微软商店安装](https://apps.microsoft.com/detail/9nrc8hcd4bz7?hl=zh-CN) | 支持每日首次启动静默检查更新与一键升级、Windows 系统低电量通知、沙盒化卸载清理 |
-| **绿色便携版** | [GitHub Releases 下载 `x-battery.exe`](https://github.com/youmikk/X-Battery/releases/latest) | 单文件免安装，退出程序替换文件即完成升级；不附带自动检查更新与系统通知 |
+| **Microsoft Store 版（推荐）** | [前往微软商店安装](https://apps.microsoft.com/detail/9nrc8hcd4bz7?hl=zh-CN) | 支持每日首次启动静默检查更新、实时进度条一键升级、Windows 系统低电量通知与干净卸载 |
+| **绿色便携版** | [前往 GitHub Releases 下载](https://github.com/youmikk/X-Battery/releases/latest) | 单文件免安装，退出程序替换文件即完成升级；不附带自动检查更新与系统通知 |
 
 ### 三步开始使用
 
 1. **接入设备并启动**：按 [兼容性说明](docs/COMPATIBILITY.md) 的连接方式接入设备，打开 X-Battery 即自动扫描并逐台刷新电量与配置。
 2. **随手查看与控制**：单击任务栏电量条或托盘数字图标展开快速面板，双击打开主窗口；点击鼠标/耳机条目可直接展开快捷 DPI 或音频控制。
-3. **按喜好微调**：在设备详情页自定义别名、设备图标类型与排序；在右上角 **设置** 中调整明暗主题、语言（跟随系统 / 简体中文 / English）、刷新间隔与自启行为。
+3. **按喜好微调**：在设备详情页自定义名称、图标类型与排序；在右上角 **设置** 中调整任务栏左右位置、明暗主题、语言（跟随系统 / 简体中文 / English）、刷新间隔与自启行为。
 
 ### 最新版本 `v1.5.3`
 
@@ -148,7 +148,7 @@
 <a id="系统要求"></a>
 
 > [!NOTE]
-> **系统要求**：Windows 10 1809（17763）及以上（x64）；Windows 动态光效入口需受支持的 Windows 11 版本与兼容硬件。X-Battery 原名 R Battery，旧数据目录沿用 `rog-mouse-ctl` 以兼容升级。
+> **系统要求**：Windows 10 1809（17763）及以上（x64）；Windows 动态光效入口需受支持的 Windows 11 版本与兼容硬件。
 
 ---
 
@@ -187,37 +187,13 @@
 | 商店更新记录 | `%LOCALAPPDATA%/rog-mouse-ctl/store-updates.json` |
 | 配置备份 | `%USERPROFILE%/Documents/rog-mouse-ctl/backups/` |
 
+> 数据目录沿用旧名称以兼容已有安装配置；设置与历史存储路径均可在应用内自定义。
+
 </details>
 
 ---
 
-## 开发者与命令行
-
-<details>
-<summary>CLI 命令行查询与 ROG 脚本接口</summary>
-
-多品牌只读查询与诊断报告（仅输出到本地，不含原始报文与唯一标识）：
-
-```powershell
-x-battery.exe devices
-x-battery.exe device-report
-x-battery.exe device-report --probe
-x-battery.exe --help
-```
-
-ROG 协议专用查询与设置命令（仅适用 ROG 设备）：
-
-```powershell
-x-battery.exe info
-x-battery.exe quick
-x-battery.exe setdpi 2 1600
-x-battery.exe backup
-x-battery.exe estimate
-```
-
-> `quick` 输出 `key=value`：`state=ok` 表示三组查询全部有效，`state=partial` 表示部分字段缺失或越界，`state=asleep` 表示未收到有效回帧（缺失电量不等于 `0%`）。
-
-</details>
+## 开发者
 
 <details>
 <summary>从源码构建、回归测试与发版流程</summary>
