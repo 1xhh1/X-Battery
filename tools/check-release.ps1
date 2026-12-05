@@ -19,6 +19,20 @@ if ($props.Version -ne $storeVersion) {
 if ($Tag -and $Tag -cne "v$version") {
     throw "Tag $Tag does not match Cargo version v$version."
 }
+foreach ($lang in 'zh-CN', 'en-US') {
+    $notesPath = Join-Path $repo "msix/store/release-notes.$lang.txt"
+    if (-not (Test-Path -LiteralPath $notesPath)) {
+        throw "Missing Store release notes file: $notesPath."
+    }
+    $notesText = (Get-Content -LiteralPath $notesPath -Raw -Encoding utf8).Trim()
+    if ([string]::IsNullOrWhiteSpace($notesText) -or $notesText.Length -gt 1500) {
+        throw "Store release notes for $lang must contain 1-1500 characters; found $($notesText.Length)."
+    }
+    $firstLine = ($notesText -split "`r?`n")[0].Trim()
+    if ($firstLine -cne $version) {
+        throw "Store release notes ($lang) start with '$firstLine'; expected '$version'."
+    }
+}
 $result = [ordered]@{ Version = $version; StoreVersion = $storeVersion; Tag = $Tag }
 if ($SourceOnly) { return [pscustomobject]$result }
 

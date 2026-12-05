@@ -1,7 +1,6 @@
-1.5.1
+1.5.3
 
-- Add battery integrations for Pulsar X2 V2, Inphic ZHEN / IN9, DELUX M900 Pro, MCHOSE A5 V2 Ultra and AULA L9 Ultra.
-- Add HECATE G5M Pro and D3FB receivers, AULA G9 and Razer Kraken V4 headsets, and the MOJHON GALE2 controller.
-- Improve charging placeholders, echo rejection, query throttling, multi-device isolation and stale-reading expiry.
-- Fix background autostart and window activation on repeated launches.
-- New integrations pass protocol and synthetic regression tests but still require validation on the corresponding hardware; see the compatibility notes for capabilities and limits.
+- Improve Store updates: show a live download/install progress bar after clicking Update now; clicking Later or pressing Esc in the update dialog closes only the dialog while keeping the Home banner visible.
+- Unify device icons: Home cards, tray quick view and feedback lists now share the same Windows Fluent icon glyphs as the taskbar strip while keeping a subtle gray tone in-app.
+- Add taskbar position setting: choose Left or Right docking (defaults to Right) when taskbar battery display is enabled.
+- Fix connected Bluetooth devices (such as headsets) with unchanged OS-cached battery readings being marked stale and hidden after 2 minutes.
