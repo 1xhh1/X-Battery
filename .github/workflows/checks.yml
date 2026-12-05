@@ -32,6 +32,8 @@ jobs:
           'C:\msys64\mingw64\bin' >> $env:GITHUB_PATH
           rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: gnu-release
       - name: Check package versions
         shell: pwsh
         run: ./tools/check-release.ps1 -SourceOnly

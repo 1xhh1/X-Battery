@@ -37,7 +37,6 @@ path = "src/startup_launcher.rs"
 
 [profile.release]
 opt-level = "z"
-lto = true
-codegen-units = 1
+lto = "thin"
 strip = true
 panic = "abort"

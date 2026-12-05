@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -34,29 +35,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: 装 MSYS2 / mingw64 gcc
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          install: mingw-w64-x86_64-gcc
-
-      - name: mingw64 加进 PATH
-        shell: pwsh
-        run: |
-          "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
-          gcc --version
-
-      - name: 装 Rust（gnu host）
-        shell: pwsh
-        run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
-          rustc -vV
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: gnu-release
 
       - name: 算版本号
         id: ver
@@ -90,10 +68,90 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "MSIX 版本 = $four（来源：$src）"
 
+      - name: 查找可复用的 Release 产物与测试结果
+        id: reuse
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: msix-inputs-${{ steps.ver.outputs.version }}
+        run: |
+          $found = $false
+          $runId = ''
+          $runsJson = gh api "repos/${{ github.repository }}/actions/workflows/release.yml/runs?head_sha=${{ github.sha }}&status=completed&per_page=20" 2>$null
+          if ($LASTEXITCODE -eq 0 -and $runsJson) {
+            $runs = ($runsJson | ConvertFrom-Json).workflow_runs | Where-Object { $_.conclusion -eq 'success' }
+            foreach ($r in $runs) {
+              $artsJson = gh api "repos/${{ github.repository }}/actions/runs/$($r.id)/artifacts" 2>$null
+              if ($LASTEXITCODE -ne 0 -or -not $artsJson) { continue }
+              $match = ($artsJson | ConvertFrom-Json).artifacts | Where-Object {
+                $_.name -eq $env:ARTIFACT_NAME -and -not $_.expired
+              } | Select-Object -First 1
+              if ($match) {
+                $found = $true
+                $runId = [string]$r.id
+                break
+              }
+            }
+          }
+          $testsPassed = $found
+          if (-not $testsPassed) {
+            $count = gh api "repos/${{ github.repository }}/actions/workflows/checks.yml/runs?head_sha=${{ github.sha }}&status=completed" `
+              --jq '[.workflow_runs[] | select(.conclusion == "success")] | length' 2>$null
+            if ($LASTEXITCODE -eq 0 -and ([int]$count) -gt 0) { $testsPassed = $true }
+          }
+          "found=$($found.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "run_id=$runId" >> $env:GITHUB_OUTPUT
+          "tests_passed=$($testsPassed.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          if ($found) {
+            Write-Host "复用 Release Run $runId 的已编译二进制产物（$env:ARTIFACT_NAME），跳过 MSYS2、Rust 与重复编译。"
+          } elseif ($testsPassed) {
+            Write-Host '未找到 Release 产物，但当前提交已通过 Regression checks，仅从源码编译不重复跑测。'
+          } else {
+            Write-Host '未找到可复用的产物与测试记录，将执行完整测试与源码编译。'
+          }
+
+      - name: 下载已编译 Release 二进制
+        if: steps.reuse.outputs.found == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: msix-inputs-${{ steps.ver.outputs.version }}
+          path: target/release
+          run-id: ${{ steps.reuse.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: 装 MSYS2 / mingw64 gcc
+        if: steps.reuse.outputs.found != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
+      - name: mingw64 加进 PATH
+        if: steps.reuse.outputs.found != 'true'
+        shell: pwsh
+        run: |
+          "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
+          gcc --version
+
+      - name: 装 Rust（gnu host）
+        if: steps.reuse.outputs.found != 'true'
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+          rustc -vV
+
+      - if: steps.reuse.outputs.found != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: gnu-release
+
       - name: 回归测试
+        if: steps.reuse.outputs.found != 'true' && steps.reuse.outputs.tests_passed != 'true'
         run: cargo test --release --locked -- --test-threads=1
 
       - name: cargo build --release
+        if: steps.reuse.outputs.found != 'true'
         env:
           ROG_BUILD_VERSION: ${{ steps.ver.outputs.semver }}
         run: cargo build --release --locked

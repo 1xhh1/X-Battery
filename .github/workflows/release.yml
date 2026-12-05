@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -46,6 +47,8 @@ jobs:
         run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: gnu-release
 
       - name: 算版本号
         id: ver
@@ -61,7 +64,24 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "版本号 = $ver；标签 = $tag"
 
+      - name: 检查当前提交是否已通过 Regression checks
+        id: checks
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $count = gh api "repos/${{ github.repository }}/actions/workflows/checks.yml/runs?head_sha=${{ github.sha }}&status=completed" `
+            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length' 2>$null
+          if ($LASTEXITCODE -eq 0 -and ([int]$count) -gt 0) {
+            "passed=true" >> $env:GITHUB_OUTPUT
+            Write-Host '当前提交已在 Regression checks 通过测试，跳过重复回归测试。'
+          } else {
+            "passed=false" >> $env:GITHUB_OUTPUT
+            Write-Host '未检测到同提交的成功 Regression checks，将在发版流程内执行回归测试。'
+          }
+
       - name: 回归测试
+        if: steps.checks.outputs.passed != 'true'
         run: cargo test --release --locked -- --test-threads=1
 
       - name: cargo build --release
@@ -79,8 +99,10 @@ jobs:
       - name: 汇总产物 + 算 sha256
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
+          New-Item -ItemType Directory -Force dist, dist-msix | Out-Null
           Copy-Item target\release\x-battery.exe dist\
+          Copy-Item target\release\x-battery.exe dist-msix\
+          Copy-Item target\release\x-battery-startup.exe dist-msix\
           $h = (Get-FileHash dist\x-battery.exe -Algorithm SHA256).Hash.ToLower()
           "$h  x-battery.exe" | Out-File -FilePath dist\x-battery.exe.sha256 -Encoding ascii
           "sha256 = $h"
@@ -90,6 +112,12 @@ jobs:
         with:
           name: portable-${{ steps.ver.outputs.version }}-${{ github.run_number }}
           path: dist/*
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msix-inputs-${{ steps.ver.outputs.version }}.0
+          path: dist-msix/*
           if-no-files-found: error
 
       - name: 建 / 更新 Release
