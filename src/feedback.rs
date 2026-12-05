@@ -56,6 +56,7 @@ impl Candidate {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn candidate(label: String, reading: &crate::device::DeviceReading,
     interface: Option<&crate::hid::HidInterface>, backend: Option<crate::backends::BackendId>,
     address: Option<u8>, connection: &str, family: crate::device::DeviceFamily,
@@ -118,7 +119,7 @@ pub fn system_version() -> String {
     struct Version { size: u32, major: u32, minor: u32, build: u32, platform: u32, service: [u16; 128] }
     unsafe {
         let module = crate::win32::GetModuleHandleW(crate::win32::to_wide("ntdll.dll").as_ptr());
-        let address = crate::win32::GetProcAddress(module, b"RtlGetVersion\0".as_ptr() as _);
+        let address = crate::win32::GetProcAddress(module, c"RtlGetVersion".as_ptr().cast());
         if address.is_null() { return "Windows".into(); }
         let get: unsafe extern "system" fn(*mut Version) -> i32 = std::mem::transmute(address);
         let mut version: Version = std::mem::zeroed();

@@ -262,7 +262,7 @@ fn interface_path(
     }
 
     let wchars: Vec<u16> = buf[4..]
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| u16::from_ne_bytes([c[0], c[1]]))
         .collect();
     let end = wchars.iter().position(|&c| c == 0).unwrap_or(wchars.len());
@@ -1033,7 +1033,7 @@ fn parse_pairing_table(scan: &[u8], wanted: &[u16]) -> Option<u8> {
     let count = u16::from_le_bytes([scan[3], scan[4]]) as usize;
     let entries = scan.get(5..5 + count * 4)?;
     let mut report_id = None;
-    for entry in entries.chunks_exact(4) {
+    for entry in entries.as_chunks::<4>().0 {
         let pid = u16::from_le_bytes([entry[0], entry[1]]);
         if wanted.contains(&pid) {
             if report_id.is_some() || entry[2] == 0 { return None; }

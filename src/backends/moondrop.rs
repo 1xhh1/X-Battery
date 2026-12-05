@@ -55,8 +55,8 @@ fn proven(api: &HidApi, i: &HidInterface) -> bool {
             d.input_output_byte_reports(i, REPORT, i.input_len, i.output_len))
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface], mut proof: impl FnMut(&HidInterface) -> bool)
-    -> Vec<&'a HidInterface> {
+fn select_with(interfaces: &[HidInterface], mut proof: impl FnMut(&HidInterface) -> bool)
+    -> Vec<&HidInterface> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces {
         if let Some(group) = receiver_group(i) { groups.entry(group).or_default().push(i); }

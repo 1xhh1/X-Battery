@@ -235,7 +235,7 @@ mod tests {
         let valid = interface("first");
         for proof in [None, Some((0, 0)), Some((0x21, 0)), Some((0, 0x21)), Some((6, 6))] {
             assert!(!proven_with(&valid, |_| proof));
-            assert!(discover_with(&[valid.clone()], |_| proof).is_empty());
+            assert!(discover_with(std::slice::from_ref(&valid), |_| proof).is_empty());
         }
         let discovered = discover_with(&[valid], |_| Some((REPORT_ID, REPORT_ID)));
         assert_eq!(discovered.len(), 1);

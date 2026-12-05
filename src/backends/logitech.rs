@@ -600,7 +600,7 @@ impl<C: Channel> Session<C> {
         if let Ok(kind) = self.request(index, 2, &[]) {
             target.family = match kind.first() {
                 Some(0 | 2) => DeviceFamily::Keyboard,
-                Some(3 | 4 | 5) => DeviceFamily::Mouse,
+                Some(3..=5) => DeviceFamily::Mouse,
                 _ => target.family,
             };
         }
@@ -1067,7 +1067,7 @@ impl DpiListError {
 
 fn decode_dpi_list(data: &[u8]) -> Result<Vec<u16>, DpiListError> {
     let mut words = data
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|word| u16::from_be_bytes([word[0], word[1]]));
     let mut values: Vec<u16> = Vec::new();
     let mut terminated = false;

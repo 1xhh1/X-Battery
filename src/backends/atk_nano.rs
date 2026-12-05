@@ -75,9 +75,9 @@ fn report_id(api: &HidApi, i: &HidInterface) -> Option<u8> {
     (output == OUTPUT_ID).then_some(input)
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> Option<u8>) -> Vec<(&'a HidInterface, String, u8)> {
+    mut proof: impl FnMut(&HidInterface) -> Option<u8>) -> Vec<(&HidInterface, String, u8)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         // Unknown topology could conceal a second collection of a known parent.
@@ -258,8 +258,8 @@ mod tests {
         sibling.input_len = 7;
         assert!(select_with(&[one.clone(), sibling], pick_parent,
             |_| panic!("ambiguous parent must not inspect a command report")).is_empty());
-        assert!(select_with(&[one.clone()], |_| None, |_| panic!("unknown parent")).is_empty());
-        assert!(select_with(&[one.clone()], |_| Some("shared".into()), |_| panic!("invalid parent")).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), |_| None, |_| panic!("unknown parent")).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), |_| Some("shared".into()), |_| panic!("invalid parent")).is_empty());
         assert!(select_with(&[one], pick_parent, |_| None).is_empty());
         assert!(!physical_parent_name(r"usb\vid_373b&pid_1216&mi_01\one"));
         assert!(!physical_parent_name(r"usb\vid_373b&pid_1178\one"));

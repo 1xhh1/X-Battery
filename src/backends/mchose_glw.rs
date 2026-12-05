@@ -291,7 +291,7 @@ mod tests {
         let base = [0, 0, 0, 1, 2, 3];
         let mut base = base.into_iter().chain([0; 50]).collect::<Vec<_>>();
         base.resize(56, 0);
-        let mut config = vec![0; 64];
+        let mut config = [0; 64];
         config[32] = level | if charging { 0x80 } else { 0 };
         vec![
             reply(input_id, 4, 0, &base),
@@ -384,13 +384,13 @@ mod tests {
                 let reading = read_with(&target, |packet, command, offset, length| {
                     sent.push((command, offset, length, packet[5], packet[4]));
                     let all = frames(0, level, charging);
-                    Some(response(
+                    response(
                         &all[sent.len() - 1],
                         0,
                         command,
                         offset,
                         length,
-                    )?)
+                    )
                 })
                 .unwrap();
                 assert_eq!(
@@ -414,7 +414,7 @@ mod tests {
             assert!(read_with(&target, |_, command, offset, length| {
                 let index = count;
                 count += 1;
-                Some(response(&all.remove(index.min(2)), 0, command, offset, length)?)
+                response(&all.remove(index.min(2)), 0, command, offset, length)
             })
             .is_err());
         }

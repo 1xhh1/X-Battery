@@ -963,6 +963,7 @@ impl<'a> Painter<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn ring(
         &mut self,
         cx: f32,
@@ -1030,6 +1031,7 @@ impl<'a> Painter<'a> {
     }
 
     /// 画圆弧（度数顺时针，可用于绘制色环、扇区等）。
+    #[allow(clippy::too_many_arguments)]
     pub fn arc(
         &mut self,
         cx: f32,
@@ -1633,9 +1635,9 @@ impl Canvas {
             GdipSetSmoothingMode(g, 4);
             // 浅底 ClearTypeGridFit(5)，深底 AntiAliasGridFit(3)
             let bg = theme.bg;
-            let r = ((bg >> 16) & 0xFF) as u32;
-            let gg = ((bg >> 8) & 0xFF) as u32;
-            let b = (bg & 0xFF) as u32;
+            let r = (bg >> 16) & 0xFF;
+            let gg = (bg >> 8) & 0xFF;
+            let b = bg & 0xFF;
             let lum = (r * 299 + gg * 587 + b * 114) / 1000;
             GdipSetTextRenderingHint(g, if lum < 128 { 3 } else { 5 });
             // 3 = None：不做 0.5px 偏移，避免整片发糊
@@ -1658,6 +1660,7 @@ impl Canvas {
     ///
     /// 一帧内：第一层之前 [`Canvas::begin_frame_paint`]，最后一层之后
     /// [`Canvas::end_frame_paint`]，中间各层复用同一个 `Graphics`。
+    #[allow(clippy::too_many_arguments)]
     pub fn paint<F: FnOnce(&mut Painter<'_>)>(
         &mut self,
         fonts: &mut Fonts,
@@ -1681,9 +1684,9 @@ impl Canvas {
                 }
                 GdipSetSmoothingMode(g, 4);
                 let bg = theme.bg;
-                let r = ((bg >> 16) & 0xFF) as u32;
-                let gg = ((bg >> 8) & 0xFF) as u32;
-                let b = (bg & 0xFF) as u32;
+                let r = (bg >> 16) & 0xFF;
+                let gg = (bg >> 8) & 0xFF;
+                let b = bg & 0xFF;
                 let lum = (r * 299 + gg * 587 + b * 114) / 1000;
                 GdipSetTextRenderingHint(g, if lum < 128 { 3 } else { 5 });
                 GdipSetPixelOffsetMode(g, 3);

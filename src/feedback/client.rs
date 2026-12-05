@@ -429,7 +429,7 @@ fn valid_image_bytes(mime: &str, bytes: &[u8]) -> bool {
 fn validate_image(picture: &Image) -> Result<(), String> {
     if !text(&picture.name, 1, 160, false) || picture.name.contains(['/', '\\', ':'])
         || matches!(picture.name.as_str(), "." | "..")
-        || picture.data_base64.len() > (MAX_IMAGE + 2) / 3 * 4 { return Err(invalid()); }
+        || picture.data_base64.len() > MAX_IMAGE.div_ceil(3) * 4 { return Err(invalid()); }
     let bytes = STANDARD.decode(&picture.data_base64).map_err(|_| invalid())?;
     if STANDARD.encode(&bytes) != picture.data_base64 || !valid_image_bytes(&picture.mime_type, &bytes) {
         return Err(message("图片必须是有效的 PNG、JPEG 或 WebP，每张不超过 5 MiB，最多 3 张。",
@@ -609,7 +609,7 @@ fn http_once(endpoint: &Endpoint, method: &str, route: &str, bearer: Option<&str
         let Some(left) = Duration::from_secs(45).checked_sub(attempt.started.elapsed()) else {
             return Err(attempt.failure("deadline", 12002, status, true, network_error()));
         };
-        option(request.0, WINHTTP_OPTION_RECEIVE_TIMEOUT, left.as_millis().min(15000).max(1) as u32, &attempt)?;
+        option(request.0, WINHTTP_OPTION_RECEIVE_TIMEOUT, left.as_millis().clamp(1, 15000) as u32, &attempt)?;
         let mut buffer = [0u8; 8192];
         let mut read = 0;
         if unsafe { WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read) } == 0 {
@@ -767,7 +767,7 @@ fn lock_history(path: &Path) -> Result<File, String> {
     let lock = parent.join("feedback-history.lock");
     let started = Instant::now();
     loop {
-        match OpenOptions::new().read(true).write(true).create(true).share_mode(0).open(&lock) {
+        match OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(&lock) {
             Ok(file) => return Ok(file),
             Err(error) if matches!(error.raw_os_error(), Some(32 | 33))
                 && started.elapsed() < Duration::from_secs(2) => std::thread::sleep(Duration::from_millis(20)),
@@ -1885,7 +1885,7 @@ mod tests {
         let first = lock_history(&path).unwrap();
         let lock = scratch.0.join("feedback-history.lock");
         let concurrent = std::thread::spawn(move || {
-            OpenOptions::new().read(true).write(true).create(true).share_mode(0).open(lock)
+            OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0).open(lock)
                 .unwrap_err().raw_os_error()
         }).join().unwrap();
         assert_eq!(concurrent, Some(32));
@@ -1908,7 +1908,7 @@ mod tests {
         assert_eq!(legacy().unwrap_err().raw_os_error(), Some(32));
         drop(first);
         let old = legacy().unwrap();
-        assert_eq!(OpenOptions::new().read(true).write(true).create(true).share_mode(0)
+        assert_eq!(OpenOptions::new().read(true).write(true).create(true).truncate(false).share_mode(0)
             .open(&lock).unwrap_err().raw_os_error(), Some(32));
         drop(old);
         assert!(!lock.exists());

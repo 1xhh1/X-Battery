@@ -16,9 +16,11 @@ const SAMPLE_LIFETIME: Duration = Duration::from_secs(120);
 const SILENT_REOPEN: Duration = Duration::from_secs(30);
 const DRAIN_BATCH_LIMIT: usize = 32;
 
+type RawSample = (Instant, Option<(Battery, Dpi)>, usize);
+
 #[derive(Default)]
 struct StatusState {
-    sample: Option<(Instant, Option<(Battery, Dpi)>, usize)>,
+    sample: Option<RawSample>,
     generation: u64,
     awaiting_report: bool,
     failed: bool,
@@ -40,12 +42,12 @@ impl StatusState {
         }
     }
 
-    fn recent(&self, now: Instant) -> Option<&(Instant, Option<(Battery, Dpi)>, usize)> {
-        (!self.failed).then(|| self.sample.as_ref())
+    fn recent(&self, now: Instant) -> Option<&RawSample> {
+        (!self.failed).then_some(self.sample.as_ref())
             .flatten().filter(|sample| now.saturating_duration_since(sample.0) < SAMPLE_LIFETIME)
     }
 
-    fn confirmed_after(&self,now:Instant,after:Option<Instant>)->Option<&(Instant,Option<(Battery,Dpi)>,usize)> {
+    fn confirmed_after(&self,now:Instant,after:Option<Instant>)->Option<&RawSample> {
         self.recent(now).filter(|s|after.is_none_or(|after|s.0>after))
     }
 

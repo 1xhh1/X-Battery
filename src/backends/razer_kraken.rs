@@ -209,7 +209,7 @@ mod tests {
             product_id:0x056c, usage_page:0xff14, usage:1, input_len:64, output_len:64, feature_len:0,
             product:"Kraken".into(),serial:"shared".into() }
     }
-    fn hex(s: &str) -> Vec<u8> { s.as_bytes().chunks_exact(2).map(|pair|u8::from_str_radix(std::str::from_utf8(pair).unwrap(),16).unwrap()).collect() }
+    fn hex(s: &str) -> Vec<u8> { s.as_bytes().as_chunks::<2>().0.iter().map(|pair|u8::from_str_radix(std::str::from_utf8(pair).unwrap(),16).unwrap()).collect() }
     fn recorded_power() -> Vec<u8> { hex("020260000000050080802101013F0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007900") }
     fn recorded_charge() -> Vec<u8> { hex("020260000000050080802A0101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000004D00") }
     #[test]
@@ -287,19 +287,19 @@ mod tests {
             let mut wrong=i.clone();change(&mut wrong);assert!(discover_with(&[wrong], |_|panic!("scope")).is_empty());
         }
         assert!(discover_with(&[i.clone(),i.clone()], |_|true).is_empty());
-        assert!(read_with(&target(&i),&[i.clone()],now+ROUND_BUDGET,||now, |_|false, |_,_,_|panic!("descriptor")).is_err());
+        assert!(read_with(&target(&i),std::slice::from_ref(&i),now+ROUND_BUDGET,||now, |_|false, |_,_,_|panic!("descriptor")).is_err());
         let proof=Cell::new(0);
-        assert!(read_with(&target(&i),&[i.clone()],now+ROUND_BUDGET,||now, |_| {proof.set(proof.get()+1);proof.get()==1}, |_,_,_|Ok((63,now))).is_err());
+        assert!(read_with(&target(&i),std::slice::from_ref(&i),now+ROUND_BUDGET,||now, |_| {proof.set(proof.get()+1);proof.get()==1}, |_,_,_|Ok((63,now))).is_err());
         let schedule=schedules().lock().unwrap().for_interface(&i);assert!(schedule.lock().unwrap().pending.is_none());
         assert!(!super::super::has_configuration(BackendId::RazerKraken));
     }
     #[test]
     fn receiver_removal_replacement_and_locks_keep_pending_pairs_isolated() {
         let i=interface("one");let j=interface("two");let now=Instant::now();
-        assert!(read_with(&target(&i),&[j.clone()],now+ROUND_BUDGET,||now, |_|true, |_,_,_|panic!("removed")).is_err());
+        assert!(read_with(&target(&i),std::slice::from_ref(&j),now+ROUND_BUDGET,||now, |_|true, |_,_,_|panic!("removed")).is_err());
         let lock=channel::lock(&channel::collection_group(&i));let _guard=lock.lock().unwrap();
-        assert!(read_with(&target(&i),&[i.clone()],now+ROUND_BUDGET,||now, |_|true, |_,_,_|panic!("busy")).is_err());
-        assert!(read_with(&target(&j),&[j.clone()],now+ROUND_BUDGET,||now, |_|true, |_,command,_| {assert_eq!(command,POWER);Ok((80,now))}).is_err());
+        assert!(read_with(&target(&i),std::slice::from_ref(&i),now+ROUND_BUDGET,||now, |_|true, |_,_,_|panic!("busy")).is_err());
+        assert!(read_with(&target(&j),std::slice::from_ref(&j),now+ROUND_BUDGET,||now, |_|true, |_,command,_| {assert_eq!(command,POWER);Ok((80,now))}).is_err());
         let mut schedules=Schedules::default();let first=schedules.for_interface(&i);first.lock().unwrap().pending=Some((63,now));
         assert!(schedules.for_interface(&j).lock().unwrap().pending.is_none());
         let mut replaced=i.clone();replaced.serial="new".into();assert!(schedules.for_interface(&replaced).lock().unwrap().pending.is_none());

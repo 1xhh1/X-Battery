@@ -265,11 +265,10 @@ impl Dialog {
                         c.pending.set(false);
                     }
                     E::OnKeyEnter | E::OnButtonClick
-                        if event == E::OnKeyEnter
+                        if (event == E::OnKeyEnter
                             || handle == c.save.handle
-                            || handle == c.reset.handle =>
-                    {
-                        if !c.pending.replace(true) {
+                            || handle == c.reset.handle)
+                        && !c.pending.replace(true) => {
                             let Some(key) = c.key.borrow().clone() else {
                                 c.pending.set(false);
                                 return;
@@ -290,7 +289,6 @@ impl Dialog {
                                 c.window.invalidate();
                             }
                         }
-                    }
                     _ => {}
                 }
             });

@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn synthetic_descriptor_denial_and_ambiguous_paths_never_query() {
         let interface = interface("descriptor");
-        assert!(discover_with(&[interface.clone()], |_| false).is_empty());
+        assert!(discover_with(std::slice::from_ref(&interface), |_| false).is_empty());
         assert!(read_with(&target(&interface), |_| false,
             |_, _, _, _| panic!("transport reached")).is_err());
         let mut alias = interface.clone();

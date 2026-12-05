@@ -74,9 +74,9 @@ fn usb_parent(interface: &HidInterface) -> Option<String> {
     None
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> FeatureReportProof) -> Vec<(&'a HidInterface, u8)> {
+    mut proof: impl FnMut(&HidInterface) -> FeatureReportProof) -> Vec<(&HidInterface, u8)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for interface in interfaces.iter().filter(|interface| management(interface)) {
         if device_instance(interface).is_none() { return Vec::new(); }

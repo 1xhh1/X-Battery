@@ -346,7 +346,8 @@ fn parse_all(snap: &mut Snapshot) {
     let mut id = Identity::default();
 
     // 一个帧解析失败不影响其它帧
-    let mut try_parse = |key: &str, f: &dyn Fn(&[u8], &mut State) -> Result<(), String>| {
+    type FrameParser = dyn Fn(&[u8], &mut State) -> Result<(), String>;
+    let mut try_parse = |key: &str, f: &FrameParser| {
         if let Some(bytes) = snap.frames.get(key) {
             let bytes = bytes.clone();
             if let Err(e) = f(&bytes, &mut st) {

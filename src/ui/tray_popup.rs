@@ -1242,7 +1242,7 @@ fn monitor_scale(monitor: Handle) -> f32 {
     unsafe {
         let dll = win32::LoadLibraryW(win32::to_wide("shcore.dll").as_ptr());
         if !dll.is_null() {
-            let proc = win32::GetProcAddress(dll, b"GetDpiForMonitor\0".as_ptr());
+            let proc = win32::GetProcAddress(dll, c"GetDpiForMonitor".as_ptr().cast());
             if !proc.is_null() {
                 let f: unsafe extern "system" fn(Handle, i32, *mut u32, *mut u32) -> i32 =
                     std::mem::transmute(proc);
@@ -1323,24 +1323,26 @@ unsafe fn paint(hwnd: Handle, state: &mut State) {
     canvas.paint(fonts, t, *scale, 0.0, *width, *height, |p| {
         draw(
             p,
-            *width,
-            *height,
-            readings,
-            cfg,
-            *offset,
-            hits,
-            if show_hover { hover.or(*focus) } else { None },
-            drag.as_ref(),
-            refreshing.map(|(_, t)| t.elapsed().as_secs_f32()),
-            *updated,
-            expanded.as_deref(),
-            panel_progress,
-            dpi,
-            audio,
-            *audio_slot,
-            audio_error,
-            audio_slider,
-            visible_count,
+            PopupDrawCtx {
+                w: *width,
+                h: *height,
+                readings,
+                cfg,
+                offset: *offset,
+                hits,
+                hover: if show_hover { hover.or(*focus) } else { None },
+                dragging: drag.as_ref(),
+                refreshing: refreshing.map(|(_, t)| t.elapsed().as_secs_f32()),
+                updated: *updated,
+                expanded: expanded.as_deref(),
+                panel_progress,
+                dpi,
+                audio,
+                audio_slot: *audio_slot,
+                audio_error,
+                audio_slider,
+                visible_count,
+            },
         )
     });
     gfx::blit(dc as isize, mem, w, h);
@@ -1424,17 +1426,28 @@ fn draw_dpi(
     }
 }
 
-fn draw_audio(
-    p: &mut Painter,
+struct AudioPanelCtx<'a> {
     panel: R,
     visible: R,
-    audio: &crate::audio::Snapshot,
+    audio: &'a crate::audio::Snapshot,
     slot: AudioSlot,
-    error: &str,
-    hits: &mut Vec<(R, Action)>,
+    error: &'a str,
+    hits: &'a mut Vec<(R, Action)>,
     hover: Option<usize>,
-    slider: &mut R,
-) {
+    slider: &'a mut R,
+}
+
+fn draw_audio(p: &mut Painter, ctx: AudioPanelCtx<'_>) {
+    let AudioPanelCtx {
+        panel,
+        visible,
+        audio,
+        slot,
+        error,
+        hits,
+        hover,
+        slider,
+    } = ctx;
     let t = *p.t;
     let inset = panel.x + 16.0;
     let tabs = R::new(inset, panel.y + 10.0, panel.w - 32.0, 33.0);
@@ -1868,14 +1881,16 @@ fn draw_device_row(
                 }
                 Some(PanelKind::Audio) => draw_audio(
                     p,
-                    panel,
-                    visible,
-                    audio,
-                    audio_slot,
-                    audio_error,
-                    hits,
-                    hover,
-                    audio_slider,
+                    AudioPanelCtx {
+                        panel,
+                        visible,
+                        audio,
+                        slot: audio_slot,
+                        error: audio_error,
+                        hits,
+                        hover,
+                        slider: audio_slider,
+                    },
                 ),
                 None => {}
             }
@@ -1904,27 +1919,48 @@ fn drag_row_y(list: R, offset: usize, drag: &DragState, index: usize) -> f32 {
     y_before + (y_after - y_before) * eased
 }
 
-fn draw(
-    p: &mut Painter,
+struct PopupDrawCtx<'a> {
     w: f32,
     h: f32,
-    readings: &[DeviceReading],
-    cfg: &Settings,
+    readings: &'a [DeviceReading],
+    cfg: &'a Settings,
     offset: usize,
-    hits: &mut Vec<(R, Action)>,
+    hits: &'a mut Vec<(R, Action)>,
     hover: Option<usize>,
-    dragging: Option<&DragState>,
+    dragging: Option<&'a DragState>,
     refreshing: Option<f32>,
     updated: bool,
-    expanded: Option<&str>,
-    panel_progress: &BTreeMap<String, f32>,
-    dpi: &BTreeMap<String, DpiState>,
-    audio: &crate::audio::Snapshot,
+    expanded: Option<&'a str>,
+    panel_progress: &'a BTreeMap<String, f32>,
+    dpi: &'a BTreeMap<String, DpiState>,
+    audio: &'a crate::audio::Snapshot,
     audio_slot: AudioSlot,
-    audio_error: &str,
-    audio_slider: &mut R,
+    audio_error: &'a str,
+    audio_slider: &'a mut R,
     visible_count: usize,
-) {
+}
+
+fn draw(p: &mut Painter, ctx: PopupDrawCtx<'_>) {
+    let PopupDrawCtx {
+        w,
+        h,
+        readings,
+        cfg,
+        offset,
+        hits,
+        hover,
+        dragging,
+        refreshing,
+        updated,
+        expanded,
+        panel_progress,
+        dpi,
+        audio,
+        audio_slot,
+        audio_error,
+        audio_slider,
+        visible_count,
+    } = ctx;
     let t = *p.t;
     p.rect(R::new(0.0, 0.0, w, h), t.bg);
     p.round_stroke(R::new(0.5, 0.5, w - 1.0, h - 1.0), 11.0, t.border, 1.0);

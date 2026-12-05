@@ -250,8 +250,10 @@ pub fn on_getminmaxinfo(hwnd: Handle, lparam: isize) {
     if mon.is_null() {
         return;
     }
-    let mut mi = MonitorInfo::default();
-    mi.cb_size = std::mem::size_of::<MonitorInfo>() as u32;
+    let mut mi = MonitorInfo {
+        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+        ..Default::default()
+    };
     if unsafe { GetMonitorInfoW(mon, &mut mi) } == 0 {
         return;
     }

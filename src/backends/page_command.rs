@@ -113,6 +113,7 @@ struct Session<C> {
     address: u8,
 }
 impl<C: Channel> Session<C> {
+    #[allow(clippy::too_many_arguments)]
     fn query(
         &mut self,
         target: u8,
@@ -135,7 +136,7 @@ impl<C: Channel> Session<C> {
                 };
                 let Some(r) = self
                     .channel
-                    .receive(left.as_millis().max(1).min(100) as u32)
+                    .receive(left.as_millis().clamp(1, 100) as u32)
                 else {
                     continue;
                 };
@@ -285,7 +286,7 @@ fn parse_stages(
     }
     let mut stages = Vec::new();
     let mut ys = std::collections::BTreeMap::new();
-    for (index, row) in r[2..2 + usize::from(r[1]) * 4].chunks_exact(4).enumerate() {
+    for (index, row) in r[2..2 + usize::from(r[1]) * 4].as_chunks::<4>().0.iter().enumerate() {
         let x = u16::from_be_bytes([row[0], row[1]]);
         let y = u16::from_be_bytes([row[2], row[3]]);
         if x == 0 || y == 0 || x == 65535 || y == 65535 {

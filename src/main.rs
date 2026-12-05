@@ -325,82 +325,6 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod launch_tests {
-    use super::*;
-    use std::cell::Cell;
-
-    fn mutex_name(test: &str) -> String {
-        format!("Local\\XBatteryLaunchTest_{}_{test}", std::process::id())
-    }
-
-    #[test]
-    fn gui_launch_arguments_are_explicit() {
-        assert_eq!(GuiLaunch::parse(&[]), Some(GuiLaunch::Manual));
-        assert_eq!(GuiLaunch::parse(&[autostart::RUN_ARG.into()]), Some(GuiLaunch::Autostart));
-        assert_eq!(GuiLaunch::parse(&[store::RESTART_ARG.into()]), Some(GuiLaunch::AfterUpdate));
-        for args in [
-            vec!["--help".into()],
-            vec!["version".into()],
-            vec!["devices".into(), autostart::RUN_ARG.into()],
-            vec![autostart::RUN_ARG.into(), store::RESTART_ARG.into()],
-        ] {
-            assert_eq!(GuiLaunch::parse(&args), None);
-        }
-    }
-
-    #[test]
-    fn first_launch_owns_mutex_without_activating_a_window() {
-        let name = mutex_name("first");
-        for launch in [GuiLaunch::Manual, GuiLaunch::Autostart, GuiLaunch::AfterUpdate] {
-            let instance = check_instance_named(&name, launch, || panic!("first instance activated a window"));
-            assert!(matches!(instance, Instance::Owner(_)));
-            drop(instance);
-        }
-    }
-
-    #[test]
-    fn repeated_autostart_keeps_the_existing_instance_in_background() {
-        let name = mutex_name("background");
-        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
-        assert!(matches!(owner, Instance::Owner(_)));
-        for _ in 0..8 {
-            let duplicate = check_instance_named(&name, GuiLaunch::Autostart, || {
-                panic!("autostart must not activate the existing window")
-            });
-            assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
-        }
-        drop(owner);
-        let next = check_instance_named(&name, GuiLaunch::Autostart, || panic!("mutex handle leaked"));
-        assert!(matches!(next, Instance::Owner(_)));
-    }
-
-    #[test]
-    fn manual_and_update_launches_activate_existing_window_once() {
-        let name = mutex_name("foreground");
-        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
-        assert!(matches!(owner, Instance::Owner(_)));
-        for launch in [GuiLaunch::Manual, GuiLaunch::AfterUpdate] {
-            let calls = Cell::new(0);
-            let duplicate = check_instance_named(&name, launch, || {
-                calls.set(calls.get() + 1);
-                true
-            });
-            assert!(matches!(duplicate, Instance::AlreadyRunning { activated: true }));
-            assert_eq!(calls.get(), 1);
-        }
-    }
-
-    #[test]
-    fn missing_existing_window_does_not_allow_a_second_instance() {
-        let name = mutex_name("missing_window");
-        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
-        assert!(matches!(owner, Instance::Owner(_)));
-        let duplicate = check_instance_named(&name, GuiLaunch::Manual, || false);
-        assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
-    }
-}
-
 fn run(
     a: Cmd,
     keep: bool,
@@ -836,5 +760,81 @@ fn parse_cmd(cmd: &str, pos: &[&str]) -> Result<Cmd, String> {
             Ok(Cmd::SetFullEffect { on })
         }
         other => Err(format!("未知子命令 {other:?}\n\n{USAGE}")),
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn mutex_name(test: &str) -> String {
+        format!("Local\\XBatteryLaunchTest_{}_{test}", std::process::id())
+    }
+
+    #[test]
+    fn gui_launch_arguments_are_explicit() {
+        assert_eq!(GuiLaunch::parse(&[]), Some(GuiLaunch::Manual));
+        assert_eq!(GuiLaunch::parse(&[autostart::RUN_ARG.into()]), Some(GuiLaunch::Autostart));
+        assert_eq!(GuiLaunch::parse(&[store::RESTART_ARG.into()]), Some(GuiLaunch::AfterUpdate));
+        for args in [
+            vec!["--help".into()],
+            vec!["version".into()],
+            vec!["devices".into(), autostart::RUN_ARG.into()],
+            vec![autostart::RUN_ARG.into(), store::RESTART_ARG.into()],
+        ] {
+            assert_eq!(GuiLaunch::parse(&args), None);
+        }
+    }
+
+    #[test]
+    fn first_launch_owns_mutex_without_activating_a_window() {
+        let name = mutex_name("first");
+        for launch in [GuiLaunch::Manual, GuiLaunch::Autostart, GuiLaunch::AfterUpdate] {
+            let instance = check_instance_named(&name, launch, || panic!("first instance activated a window"));
+            assert!(matches!(instance, Instance::Owner(_)));
+            drop(instance);
+        }
+    }
+
+    #[test]
+    fn repeated_autostart_keeps_the_existing_instance_in_background() {
+        let name = mutex_name("background");
+        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
+        assert!(matches!(owner, Instance::Owner(_)));
+        for _ in 0..8 {
+            let duplicate = check_instance_named(&name, GuiLaunch::Autostart, || {
+                panic!("autostart must not activate the existing window")
+            });
+            assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
+        }
+        drop(owner);
+        let next = check_instance_named(&name, GuiLaunch::Autostart, || panic!("mutex handle leaked"));
+        assert!(matches!(next, Instance::Owner(_)));
+    }
+
+    #[test]
+    fn manual_and_update_launches_activate_existing_window_once() {
+        let name = mutex_name("foreground");
+        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
+        assert!(matches!(owner, Instance::Owner(_)));
+        for launch in [GuiLaunch::Manual, GuiLaunch::AfterUpdate] {
+            let calls = Cell::new(0);
+            let duplicate = check_instance_named(&name, launch, || {
+                calls.set(calls.get() + 1);
+                true
+            });
+            assert!(matches!(duplicate, Instance::AlreadyRunning { activated: true }));
+            assert_eq!(calls.get(), 1);
+        }
+    }
+
+    #[test]
+    fn missing_existing_window_does_not_allow_a_second_instance() {
+        let name = mutex_name("missing_window");
+        let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
+        assert!(matches!(owner, Instance::Owner(_)));
+        let duplicate = check_instance_named(&name, GuiLaunch::Manual, || false);
+        assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
     }
 }

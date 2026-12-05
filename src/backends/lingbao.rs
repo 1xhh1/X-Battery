@@ -110,11 +110,11 @@ fn report_proof(api: &HidApi, i: &HidInterface) -> bool {
     })
 }
 
-fn select_with<'a>(
-    interfaces: &'a [HidInterface],
+fn select_with(
+    interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
     mut proof: impl FnMut(&HidInterface) -> bool,
-) -> Vec<(&'a HidInterface, String)> {
+) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         // Count all matching vendor collections before checking name, MI, or
@@ -356,10 +356,10 @@ mod tests {
             assert!(select_with(&[one.clone(), sibling], pick_parent,
                 |_| panic!("ambiguous parent must not reach report proof")).is_empty());
         }
-        assert!(select_with(&[one.clone()], |_| None, |_| panic!("unknown topology")).is_empty());
-        assert!(select_with(&[one.clone()], |_| Some("collection:one".into()),
+        assert!(select_with(std::slice::from_ref(&one), |_| None, |_| panic!("unknown topology")).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), |_| Some("collection:one".into()),
             |_| panic!("synthetic topology")).is_empty());
-        assert!(select_with(&[one.clone()], pick_parent, |_| false).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), pick_parent, |_| false).is_empty());
         assert_eq!(select_with(&[one], pick_parent, |_| true).len(), 1);
         assert!(!physical_parent_name(r"usb\vid_088d&pid_052f&mi_01\one"));
         assert!(!physical_parent_name(r"usb\vid_088d&pid_0530\one"));

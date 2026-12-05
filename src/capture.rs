@@ -158,7 +158,7 @@ impl Session {
             elapsed_seconds: elapsed.as_secs(),
             preview: self.records.iter().rev().take(6).rev().map(|line| {
                 let mut preview: String = line.chars().take(180).collect();
-                if line.len() > preview.len() { preview.push_str("…"); }
+                if line.len() > preview.len() { preview.push('…'); }
                 preview
             }).collect(), summary: self.summary() }
     }

@@ -103,9 +103,9 @@ fn proven(api: &HidApi, i: &HidInterface) -> bool {
         d.single_input_output_byte_report_ids(i, i.input_len, i.output_len) == Some((0, 0)))
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&'a HidInterface, String)> {
+    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         let Some(key) = parent(i).filter(|key| physical_parent(key)) else { return Vec::new(); };
@@ -349,7 +349,7 @@ mod tests {
         let mut other_usage = interface_for(&MODELS[2], "one", 33);
         other_usage.path = other_usage.path.replace("col01", "col03");
         assert!(select_with(&[one.clone(), other_usage], pick, |_| panic!("ambiguous management usages")).is_empty());
-        assert!(select_with(&[one.clone()], |_| None, |_| panic!("unknown parent")).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), |_| None, |_| panic!("unknown parent")).is_empty());
         assert!(select_with(&[one], pick, |_| false).is_empty());
     }
 

@@ -942,7 +942,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize)
                     // 最小化后没有可见像素：位图（最大一块）和字体缓存先还回去，
                     // 恢复时 ensure() 会按当时的尺寸重建。
                     c.animation.suspend(hwnd);
-                    release_render_memory(&c);
+                    release_render_memory(c);
                 } else {
                     c.animation.size_changed(hwnd);
                     // SAFETY: 传空矩形 = 整个客户区。
@@ -1007,7 +1007,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize)
                     (c.damage)();
                 } else {
                     c.animation.suspend(hwnd);
-                    release_render_memory(&c);
+                    release_render_memory(c);
                 }
             }
             0
@@ -1132,7 +1132,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize)
                 {
                     let (pw, _) = client_pixel_size(hwnd);
                     let cw = pw as f32 / c.scale;
-                    if y >= 0.0 && y <= crate::ui::titlebar::TITLE_H {
+                    if (0.0..=crate::ui::titlebar::TITLE_H).contains(&y) {
                         if let Some(b) = crate::ui::titlebar::hit(x, y, cw) {
                             let target = unsafe { GetParent(hwnd) };
                             let target = if target.is_null() { hwnd } else { target };
@@ -1772,9 +1772,11 @@ mod animation_tests {
         let estimate = crate::history::Estimate::default();
         let audio = crate::audio::Snapshot::default();
         fixture.canvas.set_painter(Box::new(move |inner, fonts, ui, args| {
-            let mut cfg = crate::settings::Settings::default();
-            cfg.tray_enabled = tray_flag.get();
-            cfg.tray_device = Some("0123456789abcdef".into());
+            let cfg = crate::settings::Settings {
+                tray_enabled: tray_flag.get(),
+                tray_device: Some("0123456789abcdef".into()),
+                ..Default::default()
+            };
             let data = Data {
                 discovery_pending: false,
                 selected: Some(&readings[1]), state: None, ident: None, link_mode: "",

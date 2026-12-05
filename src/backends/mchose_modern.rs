@@ -96,9 +96,9 @@ fn unreadable_v7(skipped: &[crate::hid::Skipped]) -> bool {
         }))
 }
 
-fn select_v7_with<'a>(interfaces: &'a [HidInterface],
+fn select_v7_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&'a HidInterface, String)> {
+    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for interface in interfaces.iter().filter(|interface|
         interface.product_id == V7_PID && management(interface)) {
@@ -437,7 +437,7 @@ mod tests {
     fn v7_requires_exact_name_interface_capacity_and_matching_path_identity() {
         let receiver = v7("exact");
         assert!(control(&receiver));
-        assert!(candidates(&[receiver.clone()]).is_empty());
+        assert!(candidates(std::slice::from_ref(&receiver)).is_empty());
         assert!(!windows_array_variant(&receiver));
         for change in [
             |device: &mut HidInterface| device.product = "MCHOSE V7".into(),

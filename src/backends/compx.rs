@@ -84,11 +84,11 @@ impl Layout {
     fn valid(self, dpi: u16) -> bool {
         if !(self.min..=self.max).contains(&dpi) { return false; }
         match self.codec {
-            Codec::Ultra => dpi % (if dpi <= 10000 { 10 } else if dpi <= 30000 { 50 } else { 100 }) == 0,
-            Codec::Legacy => dpi % 50 == 0,
-            Codec::Step50 => dpi % (if dpi <= 30000 { 50 } else { 100 }) == 0,
-            Codec::Master => dpi % 10 == 0,
-            Codec::Se => dpi % (if dpi <= 10000 { 50 } else { 100 }) == 0,
+            Codec::Ultra => dpi.is_multiple_of(if dpi <= 10000 { 10 } else if dpi <= 30000 { 50 } else { 100 }),
+            Codec::Legacy => dpi.is_multiple_of(50),
+            Codec::Step50 => dpi.is_multiple_of(if dpi <= 30000 { 50 } else { 100 }),
+            Codec::Master => dpi.is_multiple_of(10),
+            Codec::Se => dpi.is_multiple_of(if dpi <= 10000 { 50 } else { 100 }),
         }
     }
     fn options(self) -> Vec<u16> { (self.min..=self.max).filter(|dpi| self.valid(*dpi)).collect() }
@@ -405,6 +405,7 @@ impl<C: Channel> Session<C> {
     fn edit(&mut self, target: &Target, stage: DpiStage, profile: u16, expected_y: u16, x: u16, y: u16) -> Result<(), String> {
         self.edit_checked(target,stage,profile,expected_y,x,y,false)
     }
+    #[allow(clippy::too_many_arguments)]
     fn edit_checked(&mut self, target: &Target, stage: DpiStage, profile: u16, expected_y: u16, x: u16, y: u16, active_only: bool) -> Result<(), String> {
         let config = self.checked_config(target,profile)?;
         if !config.dpi.stage_editable || !config.dpi.stages.contains(&stage)

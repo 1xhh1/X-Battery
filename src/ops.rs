@@ -950,12 +950,11 @@ pub fn set_light(
         &spec,
         |st: &State| {
             format!(
-                "{} #{} {} {} {} {}",
+                "{} #{:02x}{:02x}{:02x} {} {} {} {}",
                 st.light_mode,
-                format!(
-                    "{:02x}{:02x}{:02x}",
-                    st.light_rgb[0], st.light_rgb[1], st.light_rgb[2]
-                ),
+                st.light_rgb[0],
+                st.light_rgb[1],
+                st.light_rgb[2],
                 st.light_bright,
                 st.light_dir,
                 st.light_random,

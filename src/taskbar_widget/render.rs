@@ -185,7 +185,8 @@ impl Layout {
                 icon_color: foreground,
                 color: if item.level.is_some_and(|v| v.value <= 20) { red } else { foreground },
             })).collect::<Option<Vec<_>>>()?
-        } else if let Some(empty_label) = content.empty_label.as_deref().filter(|s| !s.is_empty()) {
+        } else {
+            let empty_label = content.empty_label.as_deref().filter(|s| !s.is_empty())?;
             vec![Item {
                 icon: Mask::text(glyph(TrayKind::Generic), &icons, light)?,
                 label: Mask::text(empty_label, &text, light)?,
@@ -193,8 +194,6 @@ impl Layout {
                 icon_color: muted,
                 color: muted,
             }]
-        } else {
-            return None;
         };
         Some(Self { items,
             charge_color: crate::ui::theme::CHARGING_GREEN,

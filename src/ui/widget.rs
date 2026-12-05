@@ -1143,8 +1143,8 @@ impl Ui {
     /// 但如果直接丢弃 `focus` 而不清草稿，下一帧绘制会以为「还在编辑」而
     /// 显示插入光标 —— 所以这里只清 `focus`。
     pub fn commit_edit_on_blur(&mut self) -> bool {
-        let had = self.focus.take().is_some();
-        had
+        
+        self.focus.take().is_some()
     }
 
     /// 滑块拖拽中的临时值；`None` = 没在拖，调用方该用设备值。
@@ -1208,8 +1208,7 @@ mod drag_tests {
 
     #[test]
     fn update_dialog_consumes_clicks_and_scroll_outside_its_buttons() {
-        let mut ui = Ui::default();
-        ui.show_update_dialog = true;
+        let mut ui = Ui { show_update_dialog: true, ..Default::default() };
         ui.dialog_hot(R::new(100.0, 100.0, 100.0, 32.0), Act::UpdateNow);
         assert_eq!(ui.hit(120.0, 110.0, 500.0), Some(Act::UpdateNow));
         assert_eq!(ui.hit(10.0, 10.0, 500.0), Some(Act::None));

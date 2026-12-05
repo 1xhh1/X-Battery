@@ -182,8 +182,8 @@ mod tests {
         for (pid, name) in [(0x220e, "Arctis 7+"), (0x2212, "Arctis 7P+"), (0x2216, "Arctis 7X+")] {
             let interface = plus_interface(pid, "receiver-a");
             assert_eq!(control(&interface), Some((name, Layout::Arctis7Plus)));
-            assert!(candidates(&[interface.clone()], |_| false).is_empty());
-            let targets = candidates(&[interface.clone()], |_| true);
+            assert!(candidates(std::slice::from_ref(&interface), |_| false).is_empty());
+            let targets = candidates(std::slice::from_ref(&interface), |_| true);
             assert_eq!(targets.len(), 1);
             assert_eq!(targets[0].name, name);
             assert_eq!(targets[0].family, DeviceFamily::Headset);

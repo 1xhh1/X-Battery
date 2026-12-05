@@ -181,11 +181,10 @@ impl Settings {
                 }
                 key if key.starts_with("device_name.") => {
                     let id = &key[12..];
-                    if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
-                        if s.set_device_name(&id.to_ascii_lowercase(), v).is_err() {
+                    if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        && s.set_device_name(&id.to_ascii_lowercase(), v).is_err() {
                             warnings.push("设备名称无效，已忽略".to_string());
                         }
-                    }
                 }
                 key if key.starts_with("device_tray.") => {
                     let id = &key[12..];
@@ -370,68 +369,6 @@ fn parse_bool(v: &str) -> Option<bool> {
     }
 }
 
-#[cfg(test)]
-mod preset_tests {
-    use super::*;
-    use crate::device::DpiPresets;
-
-    #[test]
-    fn preset_settings_roundtrip_per_device_with_sorted_values_and_hidden_stages() {
-        let mut cfg = Settings::default();
-        cfg.dpi_presets.insert("0123456789abcdef".into(), DpiPresets { enabled: true, values: vec![400,800], hidden: vec![1600,3200] });
-        cfg.dpi_presets.insert("fedcba9876543210".into(), DpiPresets { enabled: false, values: vec![1200], ..Default::default() });
-        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
-        assert!(warnings.is_empty());
-        assert_eq!(loaded.dpi_presets, cfg.dpi_presets);
-        let mut restored=loaded.dpi_presets["0123456789abcdef"].clone();
-        let dpi=crate::device::Dpi {values:vec![400,800,1600,3200],
-            write_effect:Some(crate::device::DpiWriteEffect::Current),..Default::default()};
-        assert!(restored.set_count(4,&dpi));
-        assert_eq!(restored.values,vec![400,800,1600,3200]);
-        let (sorted, warnings) = Settings::parse_collect("dpi_presets.0123456789abcdef=1;1600,400,800");
-        assert!(warnings.is_empty());
-        assert_eq!(sorted.dpi_presets["0123456789abcdef"].values, vec![400,800,1600]);
-    }
-
-    #[test]
-    fn corrupt_presets_are_rejected_without_loading_a_partial_list() {
-        for bad in ["1;800,0", "1;800,800", "1;400,no", "2;400", "1;65536", "1;1,2,3,4,5", "1;", "1;400;400", "1;400;800,1600,3200,6400", "1;400;800;1600"] {
-            let (cfg, warnings) = Settings::parse_collect(&format!("dpi_presets.0123456789abcdef={bad}\nlanguage=en"));
-            assert!(cfg.dpi_presets.is_empty(), "{bad}");
-            assert_eq!(warnings.len(), 1);
-            assert_eq!(cfg.language, crate::i18n::Language::English);
-        }
-    }
-
-    #[test]
-    fn taskbar_widget_setting_roundtrips_and_bad_values_are_ignored() {
-        let mut cfg = Settings::default();
-        assert!(cfg.taskbar_widget_enabled);
-        cfg.taskbar_widget_enabled = false;
-        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
-        assert!(warnings.is_empty());
-        assert!(!loaded.taskbar_widget_enabled);
-        let (fallback, warnings) =
-            Settings::parse_collect("taskbar_widget_enabled=maybe");
-        assert!(fallback.taskbar_widget_enabled);
-        assert_eq!(warnings.len(), 1);
-    }
-
-    #[test]
-    fn tray_enabled_defaults_to_false_and_roundtrips() {
-        let mut cfg = Settings::default();
-        assert!(!cfg.tray_enabled);
-        assert!(cfg.taskbar_widget_enabled);
-        cfg.tray_enabled = true;
-        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
-        assert!(warnings.is_empty());
-        assert!(loaded.tray_enabled);
-        let (fallback, warnings) = Settings::parse_collect("tray_enabled=maybe");
-        assert!(!fallback.tray_enabled);
-        assert_eq!(warnings.len(), 1);
-    }
-}
-
 /// 读设置：文件不存在算正常（返回默认值）；读不动则**返回错误**，不再假装成功。
 ///
 /// 以前是 `Err(_) => Settings::default()`，于是「权限被拒 / 文件被独占 /
@@ -524,9 +461,10 @@ pub fn format_unix_local(unix: i64) -> Option<String> {
     }
     let ft_ticks = (secs as u64).checked_mul(10_000_000)?;
 
-    let mut local_ft = crate::win32::FileTime::default();
-    local_ft.low = (ft_ticks & 0xFFFF_FFFF) as u32;
-    local_ft.high = (ft_ticks >> 32) as u32;
+    let local_ft = crate::win32::FileTime {
+        low: (ft_ticks & 0xFFFF_FFFF) as u32,
+        high: (ft_ticks >> 32) as u32,
+    };
 
     let mut local = crate::win32::FileTime::default();
     let mut st = crate::win32::SystemTime::default();
@@ -543,4 +481,66 @@ pub fn format_unix_local(unix: i64) -> Option<String> {
         "{:02}-{:02} {:02}:{:02}",
         st.month, st.day, st.hour, st.minute
     ))
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+    use crate::device::DpiPresets;
+
+    #[test]
+    fn preset_settings_roundtrip_per_device_with_sorted_values_and_hidden_stages() {
+        let mut cfg = Settings::default();
+        cfg.dpi_presets.insert("0123456789abcdef".into(), DpiPresets { enabled: true, values: vec![400,800], hidden: vec![1600,3200] });
+        cfg.dpi_presets.insert("fedcba9876543210".into(), DpiPresets { enabled: false, values: vec![1200], ..Default::default() });
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert_eq!(loaded.dpi_presets, cfg.dpi_presets);
+        let mut restored=loaded.dpi_presets["0123456789abcdef"].clone();
+        let dpi=crate::device::Dpi {values:vec![400,800,1600,3200],
+            write_effect:Some(crate::device::DpiWriteEffect::Current),..Default::default()};
+        assert!(restored.set_count(4,&dpi));
+        assert_eq!(restored.values,vec![400,800,1600,3200]);
+        let (sorted, warnings) = Settings::parse_collect("dpi_presets.0123456789abcdef=1;1600,400,800");
+        assert!(warnings.is_empty());
+        assert_eq!(sorted.dpi_presets["0123456789abcdef"].values, vec![400,800,1600]);
+    }
+
+    #[test]
+    fn corrupt_presets_are_rejected_without_loading_a_partial_list() {
+        for bad in ["1;800,0", "1;800,800", "1;400,no", "2;400", "1;65536", "1;1,2,3,4,5", "1;", "1;400;400", "1;400;800,1600,3200,6400", "1;400;800;1600"] {
+            let (cfg, warnings) = Settings::parse_collect(&format!("dpi_presets.0123456789abcdef={bad}\nlanguage=en"));
+            assert!(cfg.dpi_presets.is_empty(), "{bad}");
+            assert_eq!(warnings.len(), 1);
+            assert_eq!(cfg.language, crate::i18n::Language::English);
+        }
+    }
+
+    #[test]
+    fn taskbar_widget_setting_roundtrips_and_bad_values_are_ignored() {
+        let mut cfg = Settings::default();
+        assert!(cfg.taskbar_widget_enabled);
+        cfg.taskbar_widget_enabled = false;
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert!(!loaded.taskbar_widget_enabled);
+        let (fallback, warnings) =
+            Settings::parse_collect("taskbar_widget_enabled=maybe");
+        assert!(fallback.taskbar_widget_enabled);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn tray_enabled_defaults_to_false_and_roundtrips() {
+        let mut cfg = Settings::default();
+        assert!(!cfg.tray_enabled);
+        assert!(cfg.taskbar_widget_enabled);
+        cfg.tray_enabled = true;
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert!(loaded.tray_enabled);
+        let (fallback, warnings) = Settings::parse_collect("tray_enabled=maybe");
+        assert!(!fallback.tray_enabled);
+        assert_eq!(warnings.len(), 1);
+    }
 }

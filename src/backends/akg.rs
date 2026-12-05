@@ -648,7 +648,7 @@ mod tests {
     #[test]
     fn synthetic_revalidation_rejects_replaced_ambiguous_or_forged_targets() {
         let first = interface("fresh"); let original = target(&first);
-        assert!(current_interface(&original, &[first.clone()]).is_some());
+        assert!(current_interface(&original, std::slice::from_ref(&first)).is_some());
         assert!(current_interface(&original, &[]).is_none());
         assert!(current_interface(&original, &[interface("replaced")]).is_none());
         assert!(current_interface(&original, &[first.clone(), first.clone()]).is_none());
@@ -657,7 +657,7 @@ mod tests {
         for mutate in [|target: &mut Target| target.backend = BackendId::Headset,
             |target: &mut Target| target.address = 1, |target: &mut Target| target.key = "forged".into()] {
             let mut wrong = original.clone(); mutate(&mut wrong);
-            assert!(current_interface(&wrong, &[first.clone()]).is_none());
+            assert!(current_interface(&wrong, std::slice::from_ref(&first)).is_none());
             assert!(read_with(&wrong, || panic!("invalid target must not query")).is_err());
         }
     }

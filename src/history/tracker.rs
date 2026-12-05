@@ -31,6 +31,8 @@ pub struct Tracker {
     reset_at: Option<Instant>,
 }
 
+pub type PendingHistory = (Vec<(String, HistoryRow)>, Vec<(String, String)>);
+
 impl Tracker {
     pub fn interrupt(&mut self, key: &str) {
         let stream = self.streams.entry(key.into()).or_default();
@@ -88,7 +90,7 @@ impl Tracker {
         self.aliases.push((old.into(), new.into()));
     }
 
-    pub fn take_pending(&mut self) -> (Vec<(String, HistoryRow)>, Vec<(String, String)>) {
+    pub fn take_pending(&mut self) -> PendingHistory {
         (std::mem::take(&mut self.pending), std::mem::take(&mut self.aliases))
     }
 

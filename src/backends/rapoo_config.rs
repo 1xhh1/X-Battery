@@ -33,7 +33,7 @@ fn max_dpi(product_id: u16) -> u16 {
 }
 
 fn dpi_valid(product_id: u16, value: u16) -> bool {
-    (50..=max_dpi(product_id)).contains(&value) && value % 50 == 0
+    (50..=max_dpi(product_id)).contains(&value) && value.is_multiple_of(50)
 }
 
 fn dpi_options(product_id: u16) -> Vec<u16> {

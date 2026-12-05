@@ -45,7 +45,7 @@ pub fn for_product(pid: u16) -> Option<Capabilities> {
         0x0084 => (20000, 0, 1, Legacy, &[125, 500, 1000]), // DeathAdder V2
         0x00a5 => (30000, 1, 1, Legacy, &[125, 500, 1000]), // Viper V2 Pro wired
         0x00a6 => (30000, 1, 1, Extended { commit: false }, &[125, 500, 1000]),
-        0x00b6 | 0x00b7 | 0x00b8 => (30000, 1, 1, Legacy, &[125, 500, 1000]),
+        0x00b6..=0x00b8 => (30000, 1, 1, Legacy, &[125, 500, 1000]),
         0x00c0 => (35000, 1, 1, Legacy, &[125, 500, 1000]), // Viper V3 Pro wired
         0x00c1 => (
             35000,

@@ -474,6 +474,7 @@ pub trait DeviceBackend {
         _stage: crate::device::DpiStage, _context: crate::device::StageContext) -> Result<(), String> {
         Err("设备不支持 DPI 档位切换".into())
     }
+    #[allow(clippy::too_many_arguments)]
     fn edit_dpi_stage(&self, _api: &HidApi, _target: &Target,
         _stage: crate::device::DpiStage, _context: crate::device::StageContext, _expected_y: u16, _x: u16, _y: u16) -> Result<(), String> {
         Err("设备不支持 DPI 档位编辑".into())

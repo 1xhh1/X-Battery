@@ -182,9 +182,7 @@ impl Drop for Metadata<'_> {
 
 impl<'a> Metadata<'a> {
     fn open(api: &'a HidApi, i: &HidInterface) -> Option<Self> {
-        if device_instance(i).is_none() {
-            return None;
-        }
+        device_instance(i)?;
         let handle = unsafe {
             CreateFileW(
                 to_wide(&i.path).as_ptr(),
@@ -274,7 +272,7 @@ impl<'a> Metadata<'a> {
         if module.is_null() {
             return None;
         }
-        let symbol = unsafe { GetProcAddress(module, b"HidD_GetManufacturerString\0".as_ptr()) };
+        let symbol = unsafe { GetProcAddress(module, c"HidD_GetManufacturerString".as_ptr().cast()) };
         if symbol.is_null() {
             return None;
         }

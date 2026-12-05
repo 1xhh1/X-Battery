@@ -273,9 +273,9 @@ pub fn parse_dpi(m: &[u8], st: &mut State) -> Result<(), String> {
     if is_nak(m) || m.len() < 5 + DPI_STAGES * 4 {
         return Err("12 04 02 回帧无效".into());
     }
-    for i in 0..DPI_STAGES {
+    for (i, slot) in st.enc.iter_mut().enumerate() {
         let at = 5 + i * 4;
-        st.enc[i] = m[at] as i32 | ((m[at + 1] as i32) << 8);
+        *slot = m[at] as i32 | ((m[at + 1] as i32) << 8);
     }
     Ok(())
 }
@@ -285,9 +285,9 @@ pub fn parse_colors(m: &[u8], st: &mut State) -> Result<(), String> {
     if is_nak(m) || m.len() < 5 + DPI_STAGES * 3 {
         return Err("12 04 03 回帧无效".into());
     }
-    for i in 0..DPI_STAGES {
+    for (i, slot) in st.rgb.iter_mut().enumerate() {
         let at = 5 + i * 3;
-        st.rgb[i] = [m[at], m[at + 1], m[at + 2]];
+        *slot = [m[at], m[at + 1], m[at + 2]];
     }
     Ok(())
 }
@@ -350,9 +350,9 @@ pub fn parse_buttons(m: &[u8], st: &mut State) -> Result<(), String> {
     if is_nak(m) || m.len() < 5 + BUTTON_SLOTS * 2 {
         return Err("12 05 00 回帧无效".into());
     }
-    for i in 0..BUTTON_SLOTS {
+    for (i, slot) in st.buttons.iter_mut().enumerate() {
         let at = 5 + i * 2;
-        st.buttons[i] = m[at] as u16 | ((m[at + 1] as u16) << 8);
+        *slot = m[at] as u16 | ((m[at + 1] as u16) << 8);
     }
     Ok(())
 }
@@ -543,6 +543,7 @@ pub fn write_lod(dev: &mut HidDevice, rid: u8, code: u8) -> Option<Vec<u8>> {
 ///
 /// 本型号 zone 恒 0；dir/random/speed 只对 Rainbow/Comet 有意义，而这两个模式本型号不支持，
 /// 因此永远写 0（与 G-Helper 做法一致）。
+#[allow(clippy::too_many_arguments)]
 pub fn write_light(
     dev: &mut HidDevice,
     rid: u8,

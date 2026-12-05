@@ -127,9 +127,9 @@ fn prove_input(api: &HidApi, i: &HidInterface) -> Option<InputLayout> {
     input_layout(&fields, caps.input_report_byte_length)
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> Option<InputLayout>) -> Vec<(&'a HidInterface, String, InputLayout)> {
+    mut proof: impl FnMut(&HidInterface) -> Option<InputLayout>) -> Vec<(&HidInterface, String, InputLayout)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         let Some(key) = parent(i).filter(|key| physical_parent(key)) else { return Vec::new(); };
@@ -506,7 +506,7 @@ mod tests {
             while let Some(first) = frames.pop_front() {
                 let mut calls = 0;
                 let batch = drain_batch(first, layout(), &mut queue, || { calls += 1; frames.pop_front() });
-                assert!(calls <= MAX_BATCH - 1);
+                assert!(calls < MAX_BATCH);
                 batches += 1;
                 match batch {
                     Batch::Empty(value) => sample = value,
@@ -526,7 +526,7 @@ mod tests {
         let at = Instant::now();
         let mut queue = Queue::default();
         queue.observed(&frame(55, 7), layout(), at);
-        queue.observed(&vec![0; 7], layout(), at + Duration::from_secs(1));
+        queue.observed(&[0; 7], layout(), at + Duration::from_secs(1));
         let sample = queue.empty().unwrap();
         assert_eq!(sample.received, at);
         assert_eq!(sample.percent, 55);
@@ -610,9 +610,9 @@ mod tests {
         assert_ne!(target(&one, &parent("one")).key, target(&two, &parent("two")).key);
         let mut sibling = one.clone(); sibling.path = sibling.path.replace("col04", "col05"); sibling.input_len = 6;
         assert!(select_with(&[one.clone(), sibling], pick_parent, |_| panic!("duplicate must not prove")).is_empty());
-        assert!(select_with(&[one.clone()], |_| None, |_| panic!("unknown parent")).is_empty());
-        assert!(select_with(&[one.clone()], pick_parent, |_| None).is_empty());
-        assert_eq!(select_with(&[one.clone()], pick_parent, |_| Some(layout())).len(), 1);
+        assert!(select_with(std::slice::from_ref(&one), |_| None, |_| panic!("unknown parent")).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), pick_parent, |_| None).is_empty());
+        assert_eq!(select_with(std::slice::from_ref(&one), pick_parent, |_| Some(layout())).len(), 1);
         assert!(select_with(&[one], |_| Some("collection:one".into()), |_| panic!("not a USB parent")).is_empty());
     }
 

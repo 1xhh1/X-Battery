@@ -40,10 +40,10 @@ The table groups implemented integrations by device type. **Coverage is limited 
 
 | Device type | Brands and protocols with implemented integrations |
 | --- | --- |
-| Mice | ASUS / ROG, Logitech, Rapoo, VGN, VXE, ATK, Razer, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu and WLMouse |
-| Keyboards | ASUS / ROG, Logitech HID++, VGN / VXE, MCHOSE, AULA, AJAZZ, EWEADN, Veekos, CHERRY and Lofree |
-| Headsets | ATK, MCHOSE, EDIFIER, MOONDROP, XIBERIA, FIFINE, Logitech, Sony INZONE, HyperX and SteelSeries Arctis |
-| Controllers | ASUS / ROG, Sony DualSense / DualSense Edge, 8BitDo, Flydigi, GameSir, and controllers whose current mode and driver expose battery information through Windows XInput |
+| Mice | ASUS / ROG, Logitech, Rapoo, VGN, VXE, ATK, Razer, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu, WLMouse, Pulsar and Inphic |
+| Keyboards | ASUS / ROG, Logitech HID++, VGN / VXE, MCHOSE, AULA, AJAZZ, EWEADN, Veekos, CHERRY, Lofree, GANSS and LANGTU |
+| Headsets | ATK, MCHOSE, EDIFIER, MOONDROP, XIBERIA, FIFINE, Logitech, Sony INZONE, HyperX, SteelSeries Arctis, AKG, AULA and Razer |
+| Controllers | ASUS / ROG, Sony DualSense / DualSense Edge, 8BitDo, Flydigi, GameSir, MOJHON, and controllers whose current mode and driver expose battery information through Windows XInput |
 | Standard HID | Devices whose descriptors expose standard Battery Strength capabilities. This battery protocol does not provide universal DPI settings. |
 | Bluetooth (generic) | Connected paired classic or dual-mode devices whose battery Windows already shows in Settings. Readings come from the Windows cache without sending device commands, and no universal DPI controls are exposed. |
 

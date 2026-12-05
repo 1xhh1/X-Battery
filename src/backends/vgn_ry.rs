@@ -134,7 +134,7 @@ mod tests {
         for pid in [0x1a04, 0x1a08, 0x1a13, 0x1a25, 0x1a2b, 0x1a41] {
             let i = interface(pid, "one");
             assert!(control(&i));
-            assert_eq!(candidates(&[i.clone()]).len(), 1);
+            assert_eq!(candidates(std::slice::from_ref(&i)).len(), 1);
             for wrong_pid in [pid - 0xa00, 0x1a01, 0x1a03, 0x1aff] {
                 let mut wrong = i.clone(); wrong.product_id = wrong_pid;
                 assert!(!control(&wrong));

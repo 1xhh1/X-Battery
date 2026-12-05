@@ -95,7 +95,7 @@ fn dpi(data: &[u8], m: Model, is_wireless: bool) -> Option<Dpi> {
     let mut dpi = Dpi { active_stage: Some(index), profile: Some(u16::from(data[0])), ..Default::default() };
     for n in 0..data[16] {
         let value = word(data, 4 + usize::from(n) * 2);
-        if value < 50 || value > m.max || value % 50 != 0 { return None; }
+        if value < 50 || value > m.max || !value.is_multiple_of(50) { return None; }
         dpi.stages.push(DpiStage { index: n, value });
         if n == index { dpi.current = Some(value); }
     }

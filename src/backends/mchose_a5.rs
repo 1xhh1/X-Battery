@@ -218,7 +218,7 @@ mod tests {
             feature_len: 65, product: "A5 receiver".into(), serial: "shared".into() }
     }
     fn upstream_recorded() -> Vec<u8> {
-        "11F91BBEFEEEF9FDF9FFF69BFF9BFFFFFFFFFFFFFFFF".as_bytes().chunks_exact(2)
+        "11F91BBEFEEEF9FDF9FFF69BFF9BFFFFFFFFFFFFFFFF".as_bytes().as_chunks::<2>().0.iter()
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect()
     }
     fn recorded() -> Vec<u8> {
@@ -256,12 +256,12 @@ mod tests {
     #[test]
     fn zero_full_charge_and_bad_values() {
         for (percent,flag,charging) in [(0,0,Some(false)),(1,1,Some(true)),(100,2,Some(false)),(50,2,None)] {
-            let mut r=recorded(); r[11]=!percent; r[12]=!flag;
+            let mut r=recorded(); r[11] = !percent; r[12] = !flag;
             let b=battery(&r).unwrap(); assert_eq!((b.percent,b.charging),(Some(percent),charging));
         }
-        for value in 101..=255 { let mut r=recorded(); r[11]=!value; assert!(battery(&r).is_none()); }
-        for value in 3..=255 { let mut r=recorded(); r[12]=!value; assert!(battery(&r).is_none()); }
-        let mut other_pid=recorded(); other_pid[4]=!2; assert!(battery(&other_pid).is_some());
+        for value in 101..=255 { let mut r=recorded(); r[11] = !value; assert!(battery(&r).is_none()); }
+        for value in 3..=255 { let mut r=recorded(); r[12] = !value; assert!(battery(&r).is_none()); }
+        let mut other_pid=recorded(); other_pid[4] = !2; assert!(battery(&other_pid).is_some());
     }
     #[test]
     fn set_notification_get_order_and_measurement_time() {
@@ -292,8 +292,8 @@ mod tests {
     }
     #[test]
     fn metadata_gate_proof_and_duplicate_collection() {
-        let i=interface("scope"); assert_eq!(discover_with(&[i.clone()], |_|true).len(),1);
-        assert!(discover_with(&[i.clone()], |_|false).is_empty());
+        let i=interface("scope"); assert_eq!(discover_with(std::slice::from_ref(&i), |_|true).len(),1);
+        assert!(discover_with(std::slice::from_ref(&i), |_|false).is_empty());
         assert!(discover_with(&[i.clone(),i.clone()], |_|true).is_empty());
         for change in [|i: &mut HidInterface|i.product_id=0x100b, |i: &mut HidInterface|i.usage_page=0xff0b,
             |i: &mut HidInterface|i.usage=2, |i: &mut HidInterface|i.feature_len=20, |i: &mut HidInterface|i.input_len=0] {
@@ -317,10 +317,10 @@ mod tests {
     #[test]
     fn receiver_isolation_removed_target_and_schedule_reset() {
         let i=interface("one");let j=interface("two");let now=Instant::now();
-        assert!(read_with(&target(&i), &[j.clone()], now+ROUND_BUDGET,||now, |_|true, |_,_|panic!("removed")).is_err());
+        assert!(read_with(&target(&i), std::slice::from_ref(&j), now+ROUND_BUDGET,||now, |_|true, |_,_|panic!("removed")).is_err());
         let lock=channel::lock(&channel::collection_group(&i));let _guard=lock.lock().unwrap();
-        assert!(read_with(&target(&i), &[i.clone()], now+ROUND_BUDGET,||now, |_|true, |_,_|panic!("busy")).is_err());
-        let s=read_with(&target(&j), &[j.clone()], now+ROUND_BUDGET,||now, |_|true,
+        assert!(read_with(&target(&i), std::slice::from_ref(&i), now+ROUND_BUDGET,||now, |_|true, |_,_|panic!("busy")).is_err());
+        let s=read_with(&target(&j), std::slice::from_ref(&j), now+ROUND_BUDGET,||now, |_|true,
             |i,deadline|query_with(i,deadline,&mut Io::new(now))).unwrap();assert_ne!(s.target.key,target(&i).key);
         let mut schedules=Schedules::default();let old=schedules.for_interface(&i);schedules.retain_present(&[]);
         assert!(!Arc::ptr_eq(&old,&schedules.for_interface(&i)));

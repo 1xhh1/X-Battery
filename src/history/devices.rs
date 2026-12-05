@@ -63,9 +63,7 @@ pub fn parse_device_history_at(text: &str, now_sec: i64) -> DeviceHistoryFile {
 }
 
 fn flags(row: &HistoryRow) -> u8 {
-    u8::from(row.approximate) * FLAG_APPROXIMATE
-        | u8::from(row.charging_known) * FLAG_CHARGING_KNOWN
-        | u8::from(row.break_before) * FLAG_BREAK_BEFORE
+    (u8::from(row.approximate) * FLAG_APPROXIMATE) | (u8::from(row.charging_known) * FLAG_CHARGING_KNOWN) | (u8::from(row.break_before) * FLAG_BREAK_BEFORE)
 }
 
 pub(super) fn render(history: &DeviceHistoryFile) -> String {

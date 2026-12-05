@@ -222,7 +222,7 @@ mod tests {
             let mut wrong = i.clone(); change(&mut wrong);
             assert!(discover_with(&[wrong], |_| panic!("scope")).is_empty());
         }
-        assert!(discover_with(&[i.clone()], |_| false).is_empty());
+        assert!(discover_with(std::slice::from_ref(&i), |_| false).is_empty());
         assert!(discover_with(&[i.clone(), i.clone()], |_| true).is_empty());
         assert_eq!(discover_with(&[i, interface("other")], |_| true).len(), 2);
         assert!(!super::super::has_configuration(BackendId::AulaL9));
@@ -257,15 +257,15 @@ mod tests {
     #[test]
     fn target_descriptor_and_neighbor_isolation() {
         let i = interface("isolation-a"); let j = interface("isolation-b"); let now = Instant::now();
-        assert!(read_with(&target(&i), &[j.clone()], now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("removed")).is_err());
+        assert!(read_with(&target(&i), std::slice::from_ref(&j), now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("removed")).is_err());
         let mut wrong = target(&i); wrong.address = 1;
-        assert!(read_with(&wrong, &[i.clone()], now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("invalid")).is_err());
-        assert!(read_with(&target(&i), &[i.clone()], now + ROUND_BUDGET, || now, |_| false, |_, _| panic!("descriptor")).is_err());
+        assert!(read_with(&wrong, std::slice::from_ref(&i), now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("invalid")).is_err());
+        assert!(read_with(&target(&i), std::slice::from_ref(&i), now + ROUND_BUDGET, || now, |_| false, |_, _| panic!("descriptor")).is_err());
         let proof = Cell::new(0);
-        assert!(read_with(&target(&i), &[i.clone()], now + ROUND_BUDGET, || now, |_| { proof.set(proof.get()+1); proof.get()==1 }, |i, _| Ok(sample(i, now))).is_err());
+        assert!(read_with(&target(&i), std::slice::from_ref(&i), now + ROUND_BUDGET, || now, |_| { proof.set(proof.get()+1); proof.get()==1 }, |i, _| Ok(sample(i, now))).is_err());
         let lock = channel::lock(&channel::collection_group(&i)); let _guard = lock.lock().unwrap();
-        assert!(read_with(&target(&i), &[i.clone()], now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("busy")).is_err());
-        let s = read_with(&target(&j), &[j.clone()], now + ROUND_BUDGET, || now, |_| true, |i, _| Ok(sample(i, now))).unwrap();
+        assert!(read_with(&target(&i), std::slice::from_ref(&i), now + ROUND_BUDGET, || now, |_| true, |_, _| panic!("busy")).is_err());
+        let s = read_with(&target(&j), std::slice::from_ref(&j), now + ROUND_BUDGET, || now, |_| true, |i, _| Ok(sample(i, now))).unwrap();
         assert_ne!(s.target.key, target(&i).key);
     }
     #[test]

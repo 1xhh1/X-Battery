@@ -231,7 +231,7 @@ mod tests {
     fn frames(id: u8, raw: u8) -> Vec<Vec<u8>> {
         let b = base();
         let slot = active_profile(&b).unwrap();
-        let mut config = vec![0; 64]; config[32] = raw;
+        let mut config = [0; 64]; config[32] = raw;
         vec![frame(id, Page::Base, &b), frame(id, Page::ProfileHead(slot), &config[..56]),
             frame(id, Page::ProfileTail(slot), &config[56..]), frame(id, Page::Base, &b)]
     }

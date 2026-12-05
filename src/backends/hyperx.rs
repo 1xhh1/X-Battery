@@ -451,7 +451,7 @@ mod cloud_ii {
                 let mut invalid = valid.clone(); mutate(&mut invalid);
                 assert!(discover_with(&[invalid], |_| panic!("not a candidate")).is_empty());
             }
-            assert!(discover_with(&[valid.clone()], |_| false).is_empty());
+            assert!(discover_with(std::slice::from_ref(&valid), |_| false).is_empty());
             for product in [0x0696, 0x018b] {
                 let targets = discover_with(&[interface(product, "receiver", 1)], |_| true);
                 assert_eq!(targets.len(), 1);

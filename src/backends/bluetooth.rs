@@ -137,9 +137,9 @@ impl BluetoothApi {
                 if module.is_null() {
                     continue;
                 }
-                let first = GetProcAddress(module, b"BluetoothFindFirstDevice\0".as_ptr());
-                let next = GetProcAddress(module, b"BluetoothFindNextDevice\0".as_ptr());
-                let close = GetProcAddress(module, b"BluetoothFindDeviceClose\0".as_ptr());
+                let first = GetProcAddress(module, c"BluetoothFindFirstDevice".as_ptr().cast());
+                let next = GetProcAddress(module, c"BluetoothFindNextDevice".as_ptr().cast());
+                let close = GetProcAddress(module, c"BluetoothFindDeviceClose".as_ptr().cast());
                 if first.is_null() || next.is_null() || close.is_null() {
                     FreeLibrary(module);
                     continue;
@@ -436,8 +436,10 @@ fn hid_interface_container(path: &str) -> Option<String> {
     }
     let set = DeviceSet(set);
     for index in 0..u32::MAX {
-        let mut interface = crate::win32::SpDeviceInterfaceData::default();
-        interface.cb_size = core::mem::size_of::<crate::win32::SpDeviceInterfaceData>() as u32;
+        let mut interface = crate::win32::SpDeviceInterfaceData {
+            cb_size: core::mem::size_of::<crate::win32::SpDeviceInterfaceData>() as u32,
+            ..Default::default()
+        };
         if unsafe {
             crate::win32::SetupDiEnumDeviceInterfaces(
                 set.0,
@@ -485,7 +487,7 @@ fn hid_interface_container(path: &str) -> Option<String> {
             continue;
         }
         let wide: Vec<u16> = buffer[4..]
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
             .collect();
         let end = wide.iter().position(|value| *value == 0).unwrap_or(wide.len());
@@ -503,7 +505,7 @@ fn property_address(set: Handle, device: &SpDevInfoData) -> Option<String> {
         return None;
     }
     let mut value: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
         .collect();
     while value.last() == Some(&0) {
@@ -913,19 +915,19 @@ mod tests {
     #[test]
     fn bluetooth_class_selects_device_type_before_name_fallback() {
         assert_eq!(
-            family_of("MX Master 3S", 0x0005_80),
+            family_of("MX Master 3S", 0x0000_0580),
             crate::device::DeviceFamily::Mouse
         );
         assert_eq!(
-            family_of("Generic keys", 0x0005_40),
+            family_of("Generic keys", 0x0000_0540),
             crate::device::DeviceFamily::Keyboard
         );
         assert_eq!(
-            family_of("Pro Controller", 0x0005_08),
+            family_of("Pro Controller", 0x0000_0508),
             crate::device::DeviceFamily::Gamepad
         );
         assert_eq!(
-            family_of("Generic audio", 0x0004_00),
+            family_of("Generic audio", 0x0000_0400),
             crate::device::DeviceFamily::Headset
         );
         assert_eq!(

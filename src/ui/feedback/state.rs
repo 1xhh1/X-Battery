@@ -322,19 +322,23 @@ mod tests {
 
     #[test]
     fn reopening_an_unsubmitted_form_preserves_its_retry_identity() {
-        let mut model = Model::default();
-        model.initialized = true;
-        model.draft_retry = Some("pending-request".into());
+        let mut model = Model {
+            initialized: true,
+            draft_retry: Some("pending-request".into()),
+            ..Default::default()
+        };
         assert!(!model.reopen(Vec::new(), false));
         assert_eq!(model.draft_retry.as_deref(), Some("pending-request"));
     }
 
     #[test]
     fn opening_history_does_not_reset_a_completed_form_or_its_receipt() {
-        let mut model = Model::default();
-        model.initialized = true;
-        model.submitted = true;
-        model.current = Some(entry(1));
+        let mut model = Model {
+            initialized: true,
+            submitted: true,
+            current: Some(entry(1)),
+            ..Default::default()
+        };
         assert!(!model.reopen(Vec::new(), true));
         assert_eq!(model.view, View::History);
         assert!(model.submitted);
@@ -355,8 +359,7 @@ mod tests {
 
     #[test]
     fn reopening_during_submission_preserves_the_inflight_form() {
-        let mut model = Model::default();
-        model.initialized = true;
+        let mut model = Model { initialized: true, ..Default::default() };
         let generation = model.begin_task(Task::Submit).unwrap();
         assert!(!model.reopen(Vec::new(), false));
         assert_eq!(model.task, Some(Task::Submit));
@@ -365,9 +368,7 @@ mod tests {
 
     #[test]
     fn history_loading_can_be_left_without_waiting_for_the_worker() {
-        let mut model = Model::default();
-        model.initialized = true;
-        model.view = View::History;
+        let mut model = Model { initialized: true, view: View::History, ..Default::default() };
         let generation = model.begin_task(Task::History).unwrap();
         assert!(!model.reopen(Vec::new(), false));
         assert_eq!(model.view, View::Form);
@@ -425,9 +426,11 @@ mod tests {
 
     #[test]
     fn typing_clears_stale_errors_and_retry_snapshots() {
-        let mut model = Model::default();
-        model.draft_retry = Some("pending-request".into());
-        model.error = "validation failed".into();
+        let mut model = Model {
+            draft_retry: Some("pending-request".into()),
+            error: "validation failed".into(),
+            ..Default::default()
+        };
         assert!(model.edit_draft());
         assert!(model.draft_retry.is_none());
         assert!(!model.edit_draft());
@@ -436,9 +439,7 @@ mod tests {
     #[test]
     fn local_mutations_cannot_detach_or_reset_until_their_results_arrive() {
         for task in [Task::CaptureExport, Task::HistoryDelete, Task::FeedbackExport] {
-            let mut model = Model::default();
-            model.initialized = true;
-            model.view = View::History;
+            let mut model = Model { initialized: true, view: View::History, ..Default::default() };
             let generation = model.begin_task(task).unwrap();
             model.detach_task();
             model.new_form();

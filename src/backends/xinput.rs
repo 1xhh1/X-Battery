@@ -24,8 +24,8 @@ impl Api {
             let module = LoadLibraryExW(crate::win32::to_wide("xinput1_4.dll").as_ptr(),
                 core::ptr::null_mut(), 0x0000_0800);
             if module.is_null() { return Err("XInput 1.4 is unavailable".into()); }
-            let state = GetProcAddress(module, b"XInputGetState\0".as_ptr());
-            let battery = GetProcAddress(module, b"XInputGetBatteryInformation\0".as_ptr());
+            let state = GetProcAddress(module, c"XInputGetState".as_ptr().cast());
+            let battery = GetProcAddress(module, c"XInputGetBatteryInformation".as_ptr().cast());
             if state.is_null() || battery.is_null() {
                 FreeLibrary(module);
                 return Err("XInput battery API is unavailable".into());

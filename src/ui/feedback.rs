@@ -273,6 +273,7 @@ impl Controls {
     fn body_height(&self) -> f32 {
         self.height.get() - BODY_TOP - FOOTER
     }
+    #[allow(clippy::too_many_arguments)]
     fn label(
         &self,
         value: impl Into<String>,
@@ -2330,6 +2331,1060 @@ fn diagnostic_rows(value: &str) -> (Vec<(String, String)>, Vec<String>) {
     }
     (fields, queries)
 }
+fn category_label(value: &str) -> &'static str {
+    match value {
+        "device" => text("设备识别", "Device detection"),
+        "battery" => text("电量读取", "Battery reading"),
+        "dpi" => text("DPI 切换", "DPI switching"),
+        _ => text("其他问题", "Other"),
+    }
+}
+
+fn copy_report(owner: nwg::ControlHandle, content: &str) -> bool {
+    use winapi::um::winbase::{GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    let wide: Vec<u16> = content.encode_utf16().chain(Some(0)).collect();
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+        if memory.is_null() {
+            return false;
+        }
+        let target = GlobalLock(memory) as *mut u16;
+        if target.is_null() {
+            GlobalFree(memory);
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), target, wide.len());
+        GlobalUnlock(memory);
+        if wu::OpenClipboard(owner.hwnd().unwrap()) == 0 {
+            GlobalFree(memory);
+            return false;
+        }
+        let ok = wu::EmptyClipboard() != 0
+            && !wu::SetClipboardData(wu::CF_UNICODETEXT, memory).is_null();
+        wu::CloseClipboard();
+        if !ok {
+            GlobalFree(memory);
+        }
+        ok
+    }
+}
+
+fn draw(c: &Controls, p: &mut Painter, body: bool, damage: R) {
+    let t = p.t;
+    if body {
+        for r in c.boxes.borrow().iter() {
+            if layout::intersects(*r, damage) {
+                p.card(*r, 8.0, t.card, t.border_strong);
+            }
+        }
+        for decoration in c.decorations.borrow().iter() {
+            if !layout::intersects(decoration.rect(), damage) {
+                continue;
+            }
+            match decoration {
+                Decoration::Surface(r, soft) => {
+                    p.card(*r, 8.0, if *soft { t.bg_sunken } else { t.card }, t.border)
+                }
+                Decoration::Glyph(icon, r) => feedback_icons::draw(p, *icon, *r, t.accent),
+                Decoration::Tag(value, r) => {
+                    p.round(*r, 5.0, t.accent_soft);
+                    let mut content = *r;
+                    if value == text("设备诊断", "Device diagnostics")
+                        || value == text("软件诊断", "Software diagnostics") {
+                        content.x += 18.0;
+                        content.w -= 18.0;
+                    }
+                    p.text(value, content, 11.0, false, t.accent, Align::Center);
+                }
+                Decoration::Note(value, r) => {
+                    let error = c.state.borrow().error == *value;
+                    p.round(*r, 8.0, if error { t.red_soft } else { t.accent_soft });
+                    feedback_icons::draw(
+                        p,
+                        if error { Icon::Info } else { Icon::Shield },
+                        R::new(r.x + 12.0, r.y + 12.0, 16.0, 16.0),
+                        if error { t.red } else { t.accent },
+                    );
+                    p.text_wrap(
+                        value,
+                        R::new(r.x + 36.0, r.y + 11.0, r.w - 48.0, r.h - 20.0),
+                        11.0,
+                        if error { t.red } else { t.accent },
+                    );
+                }
+                Decoration::Count(r) => p.text(
+                    &format!("{} / 2000", c.description_count.get()),
+                    *r,
+                    10.0,
+                    false,
+                    t.text3,
+                    Align::Right,
+                ),
+                Decoration::Center(value, r, size, bold) => p.text(
+                    value,
+                    *r,
+                    *size,
+                    *bold,
+                    if *bold { t.text } else { t.text2 },
+                    Align::Center,
+                ),
+                Decoration::Check(r) => {
+                    p.circle(r.cx(), r.cy(), r.w / 2.0, t.accent_soft);
+                    feedback_icons::draw(
+                        p,
+                        Icon::Check,
+                        R::new(r.cx() - 13.5, r.cy() - 13.5, 27.0, 27.0),
+                        t.accent,
+                    );
+                }
+            }
+        }
+        for label in c.labels.borrow().iter() {
+            if !layout::intersects(label.rect, damage) {
+                continue;
+            }
+            if label.bold || label.centered {
+                p.text(
+                    &label.text,
+                    label.rect,
+                    label.size,
+                    label.bold,
+                    if label.muted { t.text2 } else { t.text },
+                    Align::Left,
+                );
+            } else {
+                p.text_wrap(
+                    &label.text,
+                    label.rect,
+                    label.size,
+                    if label.muted { t.text2 } else { t.text },
+                );
+            }
+        }
+    } else {
+        let s = c.state.borrow();
+        let sub = matches!(s.view, View::Diagnostics | View::Capture | View::History | View::Thread);
+        let title = match s.view {
+            View::History => text("我的反馈", "My feedback").into(),
+            View::Diagnostics => text("附带的诊断内容", "Included diagnostics").into(),
+            View::Capture => text("本地分步骤采集", "Local guided capture").into(),
+            View::Thread => s
+                .current
+                .as_ref()
+                .and_then(|e| e.number)
+                .map(|n| format!("#{n}"))
+                .unwrap_or_else(|| text("反馈详情", "Feedback details").into()),
+            _ => if s.software { text("反馈软件问题", "Software feedback").into() }
+                else { text("反馈设备", "Device feedback").into() },
+        };
+        if !sub {
+            p.round(R::new(25.0, 24.0, 39.0, 39.0), 11.0, t.accent_soft);
+            feedback_icons::draw(p, Icon::Message, R::new(34.0, 33.0, 21.0, 21.0), t.accent);
+        }
+        let x = if sub { 69.0 } else { 76.0 };
+        p.text(
+            &title,
+            R::new(x, 19.0, 405.0, 30.0),
+            22.0,
+            true,
+            t.text,
+            Align::Left,
+        );
+        let subtitle = match s.view {
+            View::Capture => text("按步骤记录变化，结束后检查并保存。", "Mark each change, then review and save."),
+            View::History => text(
+                "查看回复，也可以继续补充设备信息。",
+                "Read replies and add more device details.",
+            ),
+            View::Diagnostics => text(
+                if s.software { "本次反馈的运行记录摘要。" }
+                    else { "本次反馈的设备诊断信息。" },
+                if s.software { "Activity summary for this report." }
+                    else { "Device diagnostics for this report." },
+            ),
+            View::Thread => text("反馈详情", "Feedback details"),
+            View::Success => "",
+            View::Form => text(
+                if s.software { "简单描述问题，诊断摘要会随反馈一起发送。" }
+                    else { "描述遇到的问题，我们一起完善设备支持。" },
+                if s.software { "Describe the problem. A safe diagnostic summary can be attached." }
+                    else { "Tell us what happened. Help improve device support." },
+            ),
+        };
+        p.text(
+            subtitle,
+            R::new(x, 51.0, 430.0, 22.0),
+            12.0,
+            false,
+            t.text2,
+            Align::Left,
+        );
+        let fy = c.height.get() - FOOTER;
+        p.hline(0.0, WIDTH, fy, t.border);
+        let footer = match s.view {
+            View::Capture => text("采集完成后，返回反馈页面提交。", "After capture, return to the feedback form to submit."),
+            View::Diagnostics => text(
+                if s.software { "可以在反馈窗口关闭“附带软件诊断”。" }
+                    else { "可以在反馈窗口关闭“附带设备诊断”。" },
+                "You can turn off diagnostics in the feedback form.",
+            ),
+            View::Thread => text(
+                "补充内容会公开显示在同一条反馈下。",
+                "Follow-ups will be public on the same issue.",
+            ),
+            View::History => text(
+                "这里显示在这台电脑提交的反馈。",
+                "Feedback submitted on this computer.",
+            ),
+            View::Success => text(
+                "内容已发送，可随时查看处理进度。",
+                "Sent. You can check progress at any time.",
+            ),
+            View::Form if client::configured() => text(
+                if s.software { "无需 GitHub 账号。描述及所选诊断摘要会公开显示。" }
+                    else { "无需 GitHub 账号。反馈及所选附件会公开显示。" },
+                "No GitHub account needed. Reports and selected diagnostics are public.",
+            ),
+            View::Form => text(
+                "当前版本暂未开通应用内直投，可复制下方整理好的报告前往 GitHub 提交（内容与附件将公开）。",
+                "In-app submission is not enabled in this build. Copy the report to submit publicly on GitHub.",
+            ),
+        };
+        let content_y = fy + 15.0;
+        let controls_x = c.items.borrow().iter()
+            .filter(|item| item.root && item.rect.y >= fy)
+            .map(|item| item.rect.x)
+            .fold(WIDTH - 25.0, f32::min);
+        feedback_icons::draw(p, Icon::Globe, R::new(25.0, content_y + 11.5, 13.0, 13.0), t.text2);
+        p.text_wrap_centered(footer,
+            R::new(44.0, content_y, (controls_x - 60.0).max(160.0), 36.0), 10.0, t.text2);
+        if !c.native_frame.get() {
+            p.round_stroke(
+                R::new(0.5, 0.5, WIDTH - 1.0, c.height.get() - 1.0),
+                13.0,
+                t.border_strong,
+                1.0,
+            );
+        }
+    }
+}
+
+fn draw_button(p: &mut Painter, item: &Item, pressed: bool, focus: bool, enabled: bool) {
+    let t = p.t;
+    if matches!(item.action, Action::Diagnostics | Action::ToggleDiagnostics | Action::Capture | Action::ToggleCapture) {
+        p.rect(R::new(0.0, 0.0, item.rect.w, item.rect.h), t.bg_sunken);
+    }
+    let r = R::new(1.0, 1.0, item.rect.w - 2.0, item.rect.h - 2.0);
+    match item.style {
+        Style::Close => {
+            if pressed || focus {
+                p.round(r, 6.0, t.card_hover);
+            }
+            feedback_icons::draw(
+                p,
+                Icon::Close,
+                R::new(r.cx() - 9.0, r.cy() - 9.0, 18.0, 18.0),
+                t.text2,
+            );
+            return;
+        }
+        Style::Toggle(on) => {
+            p.switch(r, on, enabled);
+            return;
+        }
+        Style::Primary => p.round(r, 8.0, if enabled { t.accent } else { t.border_strong }),
+        Style::Choice(selected) => {
+            p.round(r, 7.0, if selected { t.accent_soft } else { t.bg_sunken });
+            if selected {
+                p.round_stroke(r, 7.0, t.accent, 1.0);
+            }
+        }
+        Style::Connection(selected) => {
+            if selected || pressed {
+                p.round(
+                    r,
+                    4.0,
+                    if selected {
+                        t.accent_soft
+                    } else {
+                        t.card_hover
+                    },
+                );
+            }
+        }
+        Style::Card | Style::Device(_) | Style::History => p.card(
+            r,
+            8.0,
+            if pressed { t.card_hover } else { t.card },
+            t.border_strong,
+        ),
+        Style::Option(_, selected) => {
+            p.round(
+                r,
+                6.0,
+                if selected {
+                    t.accent_soft
+                } else if pressed {
+                    t.card_hover
+                } else {
+                    t.card
+                },
+            );
+        }
+        Style::Chip => p.card(r, 6.0, t.bg_sunken, t.border),
+        Style::Attachment => {
+            p.round_stroke(r, 6.0, t.border_strong, 1.0);
+        }
+        Style::Plain => {
+            if pressed {
+                p.round(r, 6.0, t.card_hover);
+            }
+        }
+    }
+    if focus {
+        p.round_stroke(r.inset(2.0), 6.0, t.accent, 1.0);
+    }
+    let color = if !enabled {
+        t.text3
+    } else if matches!(item.style, Style::Primary) {
+        t.accent_fg
+    } else if matches!(item.style, Style::Choice(true) | Style::Connection(true)) {
+        t.accent
+    } else {
+        t.text
+    };
+    match item.style {
+        Style::Device(device) => {
+            let glyph = R::new(14.0, r.cy() - 16.5, 33.0, 33.0);
+            p.round(glyph, 7.0, t.bg_sunken);
+            device_icon(
+                p,
+                device,
+                R::new(glyph.cx() - 10.0, glyph.cy() - 10.0, 20.0, 20.0),
+                t.text2,
+            );
+            let tag_width = if item.tag.is_empty() {
+                0.0
+            } else {
+                label_width(&item.tag, 11.0) + 16.0
+            };
+            p.text(
+                &item.label,
+                R::new(59.0, 9.0, r.w - 108.0 - tag_width, 23.0),
+                13.0,
+                true,
+                color,
+                Align::Left,
+            );
+            p.text(
+                &item.detail,
+                R::new(59.0, 33.0, r.w - 108.0 - tag_width, 20.0),
+                11.0,
+                false,
+                t.text2,
+                Align::Left,
+            );
+            if tag_width > 0.0 {
+                let tag = R::new(r.w - 43.0 - tag_width, r.cy() - 12.0, tag_width, 24.0);
+                p.round(tag, 5.0, t.accent_soft);
+                p.text(&item.tag, tag, 11.0, false, t.accent, Align::Center);
+            }
+            feedback_icons::draw(
+                p,
+                Icon::Chevron,
+                R::new(r.w - 29.0, r.cy() - 7.5, 15.0, 15.0),
+                t.text2,
+            );
+            return;
+        }
+        Style::Option(device, selected) => {
+            device_icon(p, device, R::new(9.0, r.cy() - 8.5, 17.0, 17.0), t.text2);
+            let detail_width = if item.detail.is_empty() { 0.0 } else { 195.0 };
+            p.text(
+                &item.label,
+                R::new(36.0, 0.0, r.w - 84.0 - detail_width, r.h),
+                12.0,
+                false,
+                t.text,
+                Align::Left,
+            );
+            p.text(&item.detail, R::new(r.w - 36.0 - detail_width, 0.0, detail_width, r.h),
+                11.0, false, t.text2, Align::Right);
+            if selected {
+                feedback_icons::draw(
+                    p,
+                    Icon::Check,
+                    R::new(r.w - 28.0, r.cy() - 8.5, 17.0, 17.0),
+                    t.accent,
+                );
+            }
+            return;
+        }
+        Style::Chip => {
+            feedback_icons::draw(
+                p,
+                Icon::Image,
+                R::new(8.0, r.cy() - 6.0, 12.0, 12.0),
+                t.text2,
+            );
+            p.text(
+                &item.label,
+                R::new(25.0, 0.0, r.w - 49.0, r.h),
+                11.0,
+                false,
+                t.text2,
+                Align::Left,
+            );
+            feedback_icons::draw(
+                p,
+                Icon::Close,
+                R::new(r.w - 18.0, r.cy() - 6.0, 12.0, 12.0),
+                t.text3,
+            );
+            return;
+        }
+        Style::History => {
+            p.text(
+                &item.tag,
+                R::new(15.0, 11.0, r.w - 140.0, 20.0),
+                11.0,
+                false,
+                t.text2,
+                Align::Left,
+            );
+            p.text(
+                text("查看进度", "View progress"),
+                R::new(r.w - 125.0, 11.0, 110.0, 20.0),
+                10.0,
+                false,
+                t.text2,
+                Align::Right,
+            );
+            p.text(
+                &item.label,
+                R::new(15.0, 37.0, r.w - 30.0, 25.0),
+                13.0,
+                true,
+                t.text,
+                Align::Left,
+            );
+            p.text(
+                &item.detail,
+                R::new(15.0, 69.0, r.w - 30.0, 20.0),
+                11.0,
+                false,
+                t.text2,
+                Align::Left,
+            );
+            return;
+        }
+        _ => {}
+    }
+    if !item.detail.is_empty() {
+        p.text(
+            &item.label,
+            R::new(16.0, 10.0, r.w - 135.0, 24.0),
+            13.0,
+            true,
+            color,
+            Align::Left,
+        );
+        p.text(
+            &item.detail,
+            R::new(16.0, 36.0, r.w - 32.0, 23.0),
+            11.0,
+            false,
+            t.text2,
+            Align::Left,
+        );
+        if !item.tag.is_empty() {
+            let tag = R::new(r.w - 108.0, 17.0, 92.0, 24.0);
+            p.round(tag, 5.0, t.accent_soft);
+            p.text(&item.tag, tag, 11.0, false, t.accent, Align::Center);
+        }
+        return;
+    }
+    let icon = match item.action {
+        Action::Submit => Some(Icon::Send),
+        Action::History => Some(Icon::History),
+        Action::Back if item.root && item.rect.y < 60.0 => Some(Icon::Arrow),
+        Action::AddImage => Some(Icon::Image),
+        Action::Fallback => Some(Icon::Copy),
+        _ => None,
+    };
+    if let Some(icon) = icon {
+        let only = matches!(item.action, Action::Back) && item.rect.y < 60.0;
+        let size = if matches!(item.style, Style::Attachment) {
+            14.0
+        } else {
+            16.0
+        };
+        let font_size = if matches!(item.style, Style::Attachment) {
+            11.0
+        } else {
+            12.0
+        };
+        let width = if only {
+            size
+        } else {
+            (p.measure(&item.label, font_size, false).0.ceil() + size + 17.0).min(r.w - 12.0)
+        };
+        let x = r.cx() - width / 2.0;
+        feedback_icons::draw(
+            p,
+            icon,
+            R::new(x, r.cy() - size / 2.0, size, size),
+            if matches!(item.style, Style::Primary) {
+                color
+            } else {
+                t.text2
+            },
+        );
+        if !only {
+            p.text(
+                &item.label,
+                R::new(x + size + 7.0, 0.0, width - size - 7.0, r.h),
+                font_size,
+                false,
+                if matches!(item.style, Style::Primary) {
+                    color
+                } else {
+                    t.text2
+                },
+                Align::Left,
+            );
+        }
+    } else {
+        p.text(
+            &item.label,
+            r,
+            if matches!(item.style, Style::Connection(_)) {
+                11.0
+            } else {
+                12.0
+            },
+            false,
+            if matches!(item.action, Action::Close) {
+                t.text2
+            } else if matches!(item.action, Action::Example | Action::Diagnostics) {
+                t.accent
+            } else {
+                color
+            },
+            Align::Center,
+        );
+    }
+}
+impl Dialog {
+    pub fn new(owner: &nwg::Window, notice: nwg::NoticeSender,
+        request_capture_refresh: impl Fn() + 'static,
+        snapshot_provider: Option<Box<dyn Fn() -> Vec<Candidate>>>) -> Result<Self, String> {
+        let scale = crate::dwm::system_scale();
+        let px = |v: f32| (v * scale).round() as i32;
+        let mut overlay = nwg::Window::default();
+        nwg::Window::builder()
+            .title("")
+            .flags(nwg::WindowFlags::POPUP)
+            .ex_flags(0x0008_0080)
+            .parent(Some(owner))
+            .size((1, 1))
+            .build(&mut overlay)
+            .map_err(|e| e.to_string())?;
+        unsafe {
+            wu::SetLayeredWindowAttributes(overlay.handle.hwnd().unwrap(), 0, 48, wu::LWA_ALPHA);
+        }
+        let mut window = nwg::Window::default();
+        nwg::Window::builder()
+            .title(crate::gui::WINDOW_TITLE)
+            .flags(nwg::WindowFlags::POPUP)
+            .ex_flags(0x80)
+            .parent(Some(&overlay))
+            .size((px(WIDTH), px(660.0)))
+            .build(&mut window)
+            .map_err(|e| e.to_string())?;
+        let mut body = nwg::Frame::default();
+        nwg::Frame::builder()
+            .parent(&window)
+            .flags(nwg::FrameFlags::VISIBLE)
+            .build(&mut body)
+            .map_err(|e| e.to_string())?;
+        let hwnd = body.handle.hwnd().unwrap() as _;
+        let style = super::canvas::get_window_long(hwnd, -16);
+        super::canvas::set_window_long(hwnd, -16,
+            style | (wu::WS_VSCROLL | wu::WS_CLIPCHILDREN | wu::WS_CLIPSIBLINGS) as isize);
+        let hwnd = window.handle.hwnd().unwrap() as _;
+        let style = super::canvas::get_window_long(hwnd, -16);
+        super::canvas::set_window_long(hwnd, -16, style | 0x0200_0000);
+        let mut font = nwg::Font::default();
+        nwg::Font::builder()
+            .family("Microsoft YaHei UI")
+            .size_absolute(px(12.0) as u32)
+            .build(&mut font)
+            .map_err(|e| e.to_string())?;
+        let new_box = || -> Result<nwg::TextBox, String> {
+            let edit = nwg::TextBox {
+                handle: nwg::ControlBase::build_hwnd()
+                    .class_name("EDIT")
+                    .parent(Some(body.handle))
+                    .flags(0x4001_1044 | wu::WS_CLIPSIBLINGS)
+                    .build()
+                    .map_err(|e| e.to_string())?,
+            };
+            edit.set_font(Some(&font));
+            edit.set_text("");
+            edit.set_limit(4000);
+            Ok(edit)
+        };
+        let description = new_box()?;
+        let reply = new_box()?;
+        let new_input = |limit| -> Result<nwg::TextInput, String> {
+            let mut edit = nwg::TextInput::default();
+            edit.handle = nwg::ControlBase::build_hwnd()
+                .class_name("EDIT")
+                .parent(Some(body.handle))
+                .flags(0x4001_0080 | wu::WS_CLIPSIBLINGS)
+                .build()
+                .map_err(|e| e.to_string())?;
+            edit.set_font(Some(&font));
+            edit.set_text("");
+            edit.set_limit(limit);
+            Ok(edit)
+        };
+        let brand = new_input(80)?;
+        let model = new_input(120)?;
+        let new_button = |parent| -> Result<nwg::Button, String> {
+            let button = nwg::Button {
+                handle: nwg::ControlBase::build_hwnd()
+                    .class_name("BUTTON")
+                    .parent(Some(parent))
+                    .flags(0x4001_000b | wu::WS_CLIPSIBLINGS)
+                    .build()
+                    .map_err(|e| e.to_string())?,
+            };
+            button.set_font(Some(&font));
+            Ok(button)
+        };
+        let buttons = (0..SLOTS)
+            .map(|_| new_button(body.handle))
+            .collect::<Result<Vec<_>, _>>()?;
+        let header_buttons = (0..6)
+            .map(|_| new_button(window.handle))
+            .collect::<Result<Vec<_>, _>>()?;
+        let c = Rc::new(Controls {
+            window,
+            body,
+            buttons,
+            header_buttons,
+            description,
+            brand,
+            model,
+            reply,
+            _font: font,
+            state: RefCell::new(Model::default()),
+            items: RefCell::new(Vec::new()),
+            labels: RefCell::new(Vec::new()),
+            edit_rects: RefCell::new(Vec::new()),
+            boxes: RefCell::new(Vec::new()),
+            decorations: RefCell::new(Vec::new()),
+            colors: RefCell::new(Colors::new(false)),
+            scroll: Cell::new(0.0),
+            content_height: Cell::new(0.0),
+            height: Cell::new(660.0),
+            max_height: Cell::new(740.0),
+            owner: owner.handle,
+            overlay,
+            scale: Cell::new(scale),
+            native_frame: Cell::new(false),
+            results: Arc::new(Mutex::new(Vec::new())),
+            notice,
+            updating: Cell::new(false),
+            description_count: Cell::new(0),
+            applied: RefCell::new(Default::default()),
+            scrollbar: Cell::new(None),
+            inventory_working: Cell::new(false),
+            capture_folder: RefCell::new(None),
+            request_capture_refresh: Box::new(request_capture_refresh),
+            snapshot_provider,
+        });
+        let callback = c.clone();
+        let handler = nwg::full_bind_event_handler(&c.window.handle, move |event, data, handle| {
+            use nwg::Event as E;
+            match event {
+                E::OnWindowClose => {
+                    if let nwg::EventData::OnWindowClose(close) = data {
+                        close.close(false);
+                    }
+                    callback.action(Action::Close);
+                }
+                E::OnKeyEsc => {
+                    if callback.state.borrow().menu {
+                        callback.state.borrow_mut().menu = false;
+                        callback.rebuild();
+                    } else {
+                        callback.action(Action::Close);
+                    }
+                }
+                E::OnButtonClick => {
+                    let items = callback.items.borrow();
+                    let mut bi = 0;
+                    let mut ri = 0;
+                    let mut action = None;
+                    for item in items.iter() {
+                        let button = if item.root {
+                            let b = &callback.header_buttons[ri];
+                            ri += 1;
+                            b
+                        } else {
+                            let b = &callback.buttons[bi];
+                            bi += 1;
+                            b
+                        };
+                        if button.handle == handle {
+                            action = Some(item.action.clone());
+                            break;
+                        }
+                    }
+                    drop(items);
+                    if let Some(action) = action {
+                        callback.action(action);
+                    }
+                }
+                E::OnTextInput
+                    if handle == callback.description.handle
+                            || handle == callback.brand.handle
+                            || handle == callback.model.handle =>
+                {
+                    if handle == callback.description.handle {
+                        callback.description_count.set(callback.description.text().chars().count());
+                        callback.invalidate_count();
+                    }
+                    if !callback.updating.get() {
+                        let rebuild = callback.state.try_borrow_mut()
+                            .map(|mut model| model.edit_draft()).unwrap_or(false);
+                        if rebuild {
+                            callback.rebuild();
+                        }
+                    }
+                }
+                _ => {}
+            }
+        });
+        let mut raw = Vec::new();
+        {
+            let c = c.clone();
+            let handle = c.overlay.handle;
+            raw.push(
+                nwg::bind_raw_event_handler(&handle, 0x10159, move |hwnd, msg, _, _| match msg {
+                    wu::WM_PAINT => unsafe {
+                        let mut ps: wu::PAINTSTRUCT = std::mem::zeroed();
+                        let dc = wu::BeginPaint(hwnd, &mut ps);
+                        let mut r = std::mem::zeroed();
+                        wu::GetClientRect(hwnd, &mut r);
+                        let brush = winapi::um::wingdi::CreateSolidBrush(colorref(0xFF202B23));
+                        wu::FillRect(dc, &r, brush);
+                        winapi::um::wingdi::DeleteObject(brush as _);
+                        wu::EndPaint(hwnd, &ps);
+                        Some(0)
+                    },
+                    wu::WM_LBUTTONDOWN => {
+                        c.window.set_focus();
+                        Some(0)
+                    }
+                    wu::WM_ERASEBKGND => Some(1),
+                    _ => None,
+                })
+                .map_err(|e| e.to_string())?,
+            );
+        }
+        c.update_input_prompts();
+        for handle in [c.description.handle, c.reply.handle] {
+            let c = c.clone();
+            raw.push(nwg::bind_raw_event_handler(&handle,0x1015a,move|hwnd,msg,_,_|{
+                if msg==wu::WM_PAINT {unsafe{
+                    let result=winapi::um::commctrl::DefSubclassProc(hwnd,msg,0,0);
+                    let is_description=c.description.handle.hwnd()==Some(hwnd);
+                    let empty=if is_description{c.description.text().is_empty()}else{c.reply.text().is_empty()};
+                    if empty&&wu::GetFocus()!=hwnd {
+                        let dc=wu::GetDC(hwnd);let old=winapi::um::wingdi::SelectObject(dc,c._font.handle as _);winapi::um::wingdi::SetTextColor(dc,colorref(c.colors.borrow().theme.text3));winapi::um::wingdi::SetBkMode(dc,1);
+                        let mut rect=std::mem::zeroed();wu::GetClientRect(hwnd,&mut rect);
+                        let hint=if is_description{if c.state.borrow().software{text("例如：修改设置后点击保存出现报错，重新打开软件后设置没有保留。","For example: saving settings shows an error, and the changes are lost after reopening the app.")}else{text("例如：接收器已经连接，官方驱动可以看到电量，但这里一直显示未知。","For example: the receiver is connected and the official driver shows the battery, but it stays unknown here.")}}else{text("补充测试结果、固件版本或新的问题表现…","Add test results, firmware versions or new observations…")};
+                        let wide=crate::win32::to_wide(hint);wu::DrawTextW(dc,wide.as_ptr(),-1,&mut rect,wu::DT_WORDBREAK|wu::DT_NOPREFIX);winapi::um::wingdi::SelectObject(dc,old);wu::ReleaseDC(hwnd,dc);
+                    }
+                    return Some(result);
+                }}
+                if msg==wu::WM_SETFOCUS||msg==wu::WM_KILLFOCUS {unsafe{wu::InvalidateRect(hwnd,std::ptr::null(),0);}}
+                None
+            }).map_err(|e|e.to_string())?);
+        }
+        for (body, handle) in [(false, c.window.handle), (true, c.body.handle)] {
+            let c = c.clone();
+            let content_buffer = RefCell::new(super::gfx::Canvas::new());
+            let control_buffer = RefCell::new(super::gfx::Canvas::new());
+            let control_buffer_size = Cell::new((0, 0));
+            let fonts = RefCell::new(
+                super::gfx::Fonts::new("Microsoft YaHei UI").ok_or("Font initialization failed")?,
+            );
+            raw.push(
+                nwg::bind_raw_event_handler(
+                    &handle,
+                    0x10150 + usize::from(body),
+                    move |hwnd, msg, wp, lp| match msg {
+                        wu::WM_CONTEXTMENU if c.history_context_menu(wp as _, lp) => Some(0),
+                        wu::WM_ERASEBKGND => Some(1),
+                        wu::WM_PAINT | wu::WM_PRINTCLIENT => unsafe {
+                            let mut ps: wu::PAINTSTRUCT = std::mem::zeroed();
+                            let dc = if msg == wu::WM_PAINT {
+                                wu::BeginPaint(hwnd, &mut ps)
+                            } else {
+                                wp as _
+                            };
+                            let mut rect = std::mem::zeroed();
+                            wu::GetClientRect(hwnd, &mut rect);
+                            let mut canvas = content_buffer.borrow_mut();
+                            let mut fonts = fonts.borrow_mut();
+                            let colors = c.colors.borrow();
+                            let mem = canvas.ensure(dc as isize, rect.right, rect.bottom);
+                            crate::win32::FillRect(
+                                mem as _,
+                                &crate::win32::Rect {
+                                    left: 0,
+                                    top: 0,
+                                    right: rect.right,
+                                    bottom: rect.bottom,
+                                },
+                                colors.brush,
+                            );
+                            let dirty = if msg == wu::WM_PAINT { ps.rcPaint } else { rect };
+                            let scroll = if body { c.scroll.get() } else { 0.0 };
+                            let damage = R::new(dirty.left as f32 / c.scale.get(),
+                                dirty.top as f32 / c.scale.get() + scroll,
+                                (dirty.right - dirty.left) as f32 / c.scale.get(),
+                                (dirty.bottom - dirty.top) as f32 / c.scale.get());
+                            canvas.paint(
+                                &mut fonts,
+                                &colors.theme,
+                                c.scale.get(),
+                                scroll,
+                                rect.right as f32 / c.scale.get(),
+                                rect.bottom as f32 / c.scale.get(),
+                                |p| draw(&c, p, body, damage),
+                            );
+                            super::gfx::blit(dc as isize, mem, rect.right, rect.bottom);
+                            if msg == wu::WM_PAINT {
+                                wu::EndPaint(hwnd, &ps);
+                            }
+                            Some(0)
+                        },
+                        wu::WM_DRAWITEM => unsafe {
+                            let draw = &*(lp as *const wu::DRAWITEMSTRUCT);
+                            let items = c.items.borrow();
+                            let mut bi = 0;
+                            let mut ri = 0;
+                            let item = items.iter().find(|i| {
+                                let button = if i.root {
+                                    let b = &c.header_buttons[ri];
+                                    ri += 1;
+                                    b
+                                } else {
+                                    let b = &c.buttons[bi];
+                                    bi += 1;
+                                    b
+                                };
+                                button.handle.hwnd() == Some(draw.hwndItem)
+                            });
+                            if let Some(item) = item {
+                                let w = draw.rcItem.right - draw.rcItem.left;
+                                let h = draw.rcItem.bottom - draw.rcItem.top;
+                                let mut buffer = control_buffer.borrow_mut();
+                                let mut fonts = fonts.borrow_mut();
+                                let colors = c.colors.borrow();
+                                let size = layout::buffer_size(control_buffer_size.get(), (w, h));
+                                control_buffer_size.set(size);
+                                let mem = buffer.ensure(draw.hDC as isize, size.0, size.1);
+                                crate::win32::FillRect(
+                                    mem as _,
+                                    &crate::win32::Rect {
+                                        left: 0,
+                                        top: 0,
+                                        right: w,
+                                        bottom: h,
+                                    },
+                                    if matches!(item.action, Action::Diagnostics | Action::ToggleDiagnostics | Action::Capture | Action::ToggleCapture) {
+                                        colors.sunken_brush
+                                    } else {
+                                        colors.brush
+                                    },
+                                );
+                                buffer.paint(
+                                    &mut fonts,
+                                    &colors.theme,
+                                    c.scale.get(),
+                                    0.0,
+                                    w as f32 / c.scale.get(),
+                                    h as f32 / c.scale.get(),
+                                    |p| {
+                                        draw_button(
+                                            p,
+                                            item,
+                                            draw.itemState & 1 != 0,
+                                            draw.itemState & 0x10 != 0,
+                                            draw.itemState & 4 == 0,
+                                        )
+                                    },
+                                );
+                                super::gfx::blit(draw.hDC as isize, mem, w, h);
+                            }
+                            Some(1)
+                        },
+                        wu::WM_CTLCOLOREDIT | wu::WM_CTLCOLORSTATIC => unsafe {
+                            let colors = c.colors.borrow();
+                            winapi::um::wingdi::SetTextColor(wp as _, colorref(colors.theme.text));
+                            winapi::um::wingdi::SetBkColor(wp as _, colorref(colors.theme.card));
+                            Some(colors.brush as isize)
+                        },
+                        wu::WM_MOUSEWHEEL => {
+                            let delta = (wp >> 16) as i16 as f32;
+                            c.scroll.set(c.scroll.get() - delta / 120.0 * 66.0);
+                            c.layout(false);
+                            Some(0)
+                        }
+                        wu::WM_VSCROLL if body => {
+                            let action = wp as u16 as u32;
+                            let mut scroll = c.scroll.get();
+                            match action {
+                                0 => scroll -= 24.0,
+                                1 => scroll += 24.0,
+                                2 => scroll -= c.body_height(),
+                                3 => scroll += c.body_height(),
+                                4 | 5 => unsafe {
+                                    let mut info: wu::SCROLLINFO = std::mem::zeroed();
+                                    info.cbSize = std::mem::size_of::<wu::SCROLLINFO>() as u32;
+                                    info.fMask = wu::SIF_TRACKPOS;
+                                    wu::GetScrollInfo(hwnd, wu::SB_VERT as i32, &mut info);
+                                    scroll = info.nTrackPos as f32;
+                                },
+                                _ => {}
+                            }
+                            c.scroll.set(scroll);
+                            c.layout(false);
+                            Some(0)
+                        }
+                        wu::WM_TIMER if !body && wp == capture::TIMER => {
+                            if c.state.borrow().view == View::Capture {
+                                if !crate::capture::status().running { c.finish_capture(); }
+                                c.rebuild_position(false);
+                            } else { c.stop_capture_timer(); }
+                            Some(0)
+                        }
+                        wu::WM_NCHITTEST if !body => {
+                            let mut point = winapi::shared::windef::POINT {
+                                x: lp as i16 as i32,
+                                y: (lp >> 16) as i16 as i32,
+                            };
+                            unsafe {
+                                wu::ScreenToClient(hwnd, &mut point);
+                            }
+                            if point.y as f32 / c.scale.get() < 70.0
+                                && point.x as f32 / c.scale.get() < WIDTH - 190.0
+                            {
+                                Some(wu::HTCAPTION)
+                            } else {
+                                None
+                            }
+                        }
+                        _ => None,
+                    },
+                )
+                .map_err(|e| e.to_string())?,
+            );
+        }
+        c.rebuild();
+        Ok(Self {
+            controls: c,
+            handler: Some(handler),
+            raw,
+        })
+    }
+    pub fn show(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool) {
+        self.show_mode(owner, devices, dark, history, false);
+    }
+    pub fn show_software(&self, owner: &nwg::Window, dark: bool) {
+        self.show_mode(owner, Vec::new(), dark, false, true);
+    }
+    fn show_mode(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool, software: bool) {
+        let c = &self.controls;
+        c.remember_reply();
+        if c.state.borrow().view == View::Capture { c.finish_capture(); }
+        *c.colors.borrow_mut() = Colors::new(dark);
+        c.update_input_prompts();
+        let reset = if software { c.state.borrow_mut().reopen_software() }
+            else { c.state.borrow_mut().reopen(devices, history) };
+        if reset {
+            c.stop_capture_timer();
+            crate::capture::clear();
+            *c.capture_folder.borrow_mut() = None;
+            c.reset_inputs();
+        }
+        let hwnd = c.window.handle.hwnd().unwrap() as _;
+        let monitor =
+            unsafe { crate::win32::MonitorFromWindow(owner.handle.hwnd().unwrap() as _, 2) };
+        let mut info = crate::win32::MonitorInfo {
+            cb_size: std::mem::size_of::<crate::win32::MonitorInfo>() as u32,
+            ..Default::default()
+        };
+        let scale = c.scale.get();
+        let valid = unsafe { crate::win32::GetMonitorInfoW(monitor, &mut info) } != 0;
+        let height = if valid {
+            ((info.rc_work.height() as f32 - 32.0).min(owner.size().1 as f32 - 72.0) / scale)
+                .clamp(320.0, 740.0)
+        } else {
+            740.0
+        };
+        c.max_height.set(height);
+        let (x, y) = owner.position();
+        let (w, h) = owner.size();
+        let (dw, dh) = c.window.size();
+        let mut x = x + (w as i32 - dw as i32) / 2;
+        let mut y = y + (h as i32 - dh as i32) / 2;
+        if valid {
+            x = x
+                .max(info.rc_work.left)
+                .min((info.rc_work.right - dw as i32).max(info.rc_work.left));
+            y = y
+                .max(info.rc_work.top)
+                .min((info.rc_work.bottom - dh as i32).max(info.rc_work.top));
+        }
+        c.window.set_position(x, y);
+        crate::dwm::set_dark_titlebar(hwnd, dark);
+        c.rebuild();
+        c.overlay.set_visible(true);
+        unsafe {
+            wu::EnableWindow(owner.handle.hwnd().unwrap(), 0);
+        }
+        c.window.set_visible(true);
+        c.window.set_focus();
+        c.prepare_software_diagnostics();
+        c.prepare_inventory();
+        if history && !c.state.borrow().busy() {
+            c.work(Task::History, || ResultMessage::History(client::load_history()));
+        }
+    }
+    pub fn poll(&self) {
+        self.controls.complete();
+    }
+}
+impl Drop for Dialog {
+    fn drop(&mut self) {
+        self.controls.stop_capture_timer();
+        crate::capture::clear();
+        for raw in self.raw.drain(..) {
+            let _ = nwg::unbind_raw_event_handler(&raw);
+        }
+        if let Some(handler) = self.handler.take() {
+            nwg::unbind_event_handler(&handler);
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -3321,1058 +4376,5 @@ mod tests {
         assert_eq!(controls.description_count.get(), controls.description.text().chars().count());
         assert!(controls.state.borrow_mut().begin_task(Task::Submit).is_some());
         assert_eq!(controls.state.borrow().entries.len(), 1);
-    }
-}
-fn category_label(value: &str) -> &'static str {
-    match value {
-        "device" => text("设备识别", "Device detection"),
-        "battery" => text("电量读取", "Battery reading"),
-        "dpi" => text("DPI 切换", "DPI switching"),
-        _ => text("其他问题", "Other"),
-    }
-}
-
-fn copy_report(owner: nwg::ControlHandle, content: &str) -> bool {
-    use winapi::um::winbase::{GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-    let wide: Vec<u16> = content.encode_utf16().chain(Some(0)).collect();
-    unsafe {
-        let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
-        if memory.is_null() {
-            return false;
-        }
-        let target = GlobalLock(memory) as *mut u16;
-        if target.is_null() {
-            GlobalFree(memory);
-            return false;
-        }
-        std::ptr::copy_nonoverlapping(wide.as_ptr(), target, wide.len());
-        GlobalUnlock(memory);
-        if wu::OpenClipboard(owner.hwnd().unwrap()) == 0 {
-            GlobalFree(memory);
-            return false;
-        }
-        let ok = wu::EmptyClipboard() != 0
-            && !wu::SetClipboardData(wu::CF_UNICODETEXT, memory).is_null();
-        wu::CloseClipboard();
-        if !ok {
-            GlobalFree(memory);
-        }
-        ok
-    }
-}
-
-fn draw(c: &Controls, p: &mut Painter, body: bool, damage: R) {
-    let t = p.t;
-    if body {
-        for r in c.boxes.borrow().iter() {
-            if layout::intersects(*r, damage) {
-                p.card(*r, 8.0, t.card, t.border_strong);
-            }
-        }
-        for decoration in c.decorations.borrow().iter() {
-            if !layout::intersects(decoration.rect(), damage) {
-                continue;
-            }
-            match decoration {
-                Decoration::Surface(r, soft) => {
-                    p.card(*r, 8.0, if *soft { t.bg_sunken } else { t.card }, t.border)
-                }
-                Decoration::Glyph(icon, r) => feedback_icons::draw(p, *icon, *r, t.accent),
-                Decoration::Tag(value, r) => {
-                    p.round(*r, 5.0, t.accent_soft);
-                    let mut content = *r;
-                    if value == text("设备诊断", "Device diagnostics")
-                        || value == text("软件诊断", "Software diagnostics") {
-                        content.x += 18.0;
-                        content.w -= 18.0;
-                    }
-                    p.text(value, content, 11.0, false, t.accent, Align::Center);
-                }
-                Decoration::Note(value, r) => {
-                    let error = c.state.borrow().error == *value;
-                    p.round(*r, 8.0, if error { t.red_soft } else { t.accent_soft });
-                    feedback_icons::draw(
-                        p,
-                        if error { Icon::Info } else { Icon::Shield },
-                        R::new(r.x + 12.0, r.y + 12.0, 16.0, 16.0),
-                        if error { t.red } else { t.accent },
-                    );
-                    p.text_wrap(
-                        value,
-                        R::new(r.x + 36.0, r.y + 11.0, r.w - 48.0, r.h - 20.0),
-                        11.0,
-                        if error { t.red } else { t.accent },
-                    );
-                }
-                Decoration::Count(r) => p.text(
-                    &format!("{} / 2000", c.description_count.get()),
-                    *r,
-                    10.0,
-                    false,
-                    t.text3,
-                    Align::Right,
-                ),
-                Decoration::Center(value, r, size, bold) => p.text(
-                    value,
-                    *r,
-                    *size,
-                    *bold,
-                    if *bold { t.text } else { t.text2 },
-                    Align::Center,
-                ),
-                Decoration::Check(r) => {
-                    p.circle(r.cx(), r.cy(), r.w / 2.0, t.accent_soft);
-                    feedback_icons::draw(
-                        p,
-                        Icon::Check,
-                        R::new(r.cx() - 13.5, r.cy() - 13.5, 27.0, 27.0),
-                        t.accent,
-                    );
-                }
-            }
-        }
-        for label in c.labels.borrow().iter() {
-            if !layout::intersects(label.rect, damage) {
-                continue;
-            }
-            if label.bold || label.centered {
-                p.text(
-                    &label.text,
-                    label.rect,
-                    label.size,
-                    label.bold,
-                    if label.muted { t.text2 } else { t.text },
-                    Align::Left,
-                );
-            } else {
-                p.text_wrap(
-                    &label.text,
-                    label.rect,
-                    label.size,
-                    if label.muted { t.text2 } else { t.text },
-                );
-            }
-        }
-    } else {
-        let s = c.state.borrow();
-        let sub = matches!(s.view, View::Diagnostics | View::Capture | View::History | View::Thread);
-        let title = match s.view {
-            View::History => text("我的反馈", "My feedback").into(),
-            View::Diagnostics => text("附带的诊断内容", "Included diagnostics").into(),
-            View::Capture => text("本地分步骤采集", "Local guided capture").into(),
-            View::Thread => s
-                .current
-                .as_ref()
-                .and_then(|e| e.number)
-                .map(|n| format!("#{n}"))
-                .unwrap_or_else(|| text("反馈详情", "Feedback details").into()),
-            _ => if s.software { text("反馈软件问题", "Software feedback").into() }
-                else { text("反馈设备", "Device feedback").into() },
-        };
-        if !sub {
-            p.round(R::new(25.0, 24.0, 39.0, 39.0), 11.0, t.accent_soft);
-            feedback_icons::draw(p, Icon::Message, R::new(34.0, 33.0, 21.0, 21.0), t.accent);
-        }
-        let x = if sub { 69.0 } else { 76.0 };
-        p.text(
-            &title,
-            R::new(x, 19.0, 405.0, 30.0),
-            22.0,
-            true,
-            t.text,
-            Align::Left,
-        );
-        let subtitle = match s.view {
-            View::Capture => text("按步骤记录变化，结束后检查并保存。", "Mark each change, then review and save."),
-            View::History => text(
-                "查看回复，也可以继续补充设备信息。",
-                "Read replies and add more device details.",
-            ),
-            View::Diagnostics => text(
-                if s.software { "本次反馈的运行记录摘要。" }
-                    else { "本次反馈的设备诊断信息。" },
-                if s.software { "Activity summary for this report." }
-                    else { "Device diagnostics for this report." },
-            ),
-            View::Thread => text("反馈详情", "Feedback details"),
-            View::Success => "",
-            View::Form => text(
-                if s.software { "简单描述问题，诊断摘要会随反馈一起发送。" }
-                    else { "描述遇到的问题，我们一起完善设备支持。" },
-                if s.software { "Describe the problem. A safe diagnostic summary can be attached." }
-                    else { "Tell us what happened. Help improve device support." },
-            ),
-        };
-        p.text(
-            subtitle,
-            R::new(x, 51.0, 430.0, 22.0),
-            12.0,
-            false,
-            t.text2,
-            Align::Left,
-        );
-        let fy = c.height.get() - FOOTER;
-        p.hline(0.0, WIDTH, fy, t.border);
-        let footer = match s.view {
-            View::Capture => text("采集完成后，返回反馈页面提交。", "After capture, return to the feedback form to submit."),
-            View::Diagnostics => text(
-                if s.software { "可以在反馈窗口关闭“附带软件诊断”。" }
-                    else { "可以在反馈窗口关闭“附带设备诊断”。" },
-                "You can turn off diagnostics in the feedback form.",
-            ),
-            View::Thread => text(
-                "补充内容会公开显示在同一条反馈下。",
-                "Follow-ups will be public on the same issue.",
-            ),
-            View::History => text(
-                "这里显示在这台电脑提交的反馈。",
-                "Feedback submitted on this computer.",
-            ),
-            View::Success => text(
-                "内容已发送，可随时查看处理进度。",
-                "Sent. You can check progress at any time.",
-            ),
-            View::Form if client::configured() => text(
-                if s.software { "无需 GitHub 账号。描述及所选诊断摘要会公开显示。" }
-                    else { "无需 GitHub 账号。反馈及所选附件会公开显示。" },
-                "No GitHub account needed. Reports and selected diagnostics are public.",
-            ),
-            View::Form => text(
-                "当前版本暂未开通应用内直投，可复制下方整理好的报告前往 GitHub 提交（内容与附件将公开）。",
-                "In-app submission is not enabled in this build. Copy the report to submit publicly on GitHub.",
-            ),
-        };
-        let content_y = fy + 15.0;
-        let controls_x = c.items.borrow().iter()
-            .filter(|item| item.root && item.rect.y >= fy)
-            .map(|item| item.rect.x)
-            .fold(WIDTH - 25.0, f32::min);
-        feedback_icons::draw(p, Icon::Globe, R::new(25.0, content_y + 11.5, 13.0, 13.0), t.text2);
-        p.text_wrap_centered(footer,
-            R::new(44.0, content_y, (controls_x - 60.0).max(160.0), 36.0), 10.0, t.text2);
-        if !c.native_frame.get() {
-            p.round_stroke(
-                R::new(0.5, 0.5, WIDTH - 1.0, c.height.get() - 1.0),
-                13.0,
-                t.border_strong,
-                1.0,
-            );
-        }
-    }
-}
-
-fn draw_button(p: &mut Painter, item: &Item, pressed: bool, focus: bool, enabled: bool) {
-    let t = p.t;
-    if matches!(item.action, Action::Diagnostics | Action::ToggleDiagnostics | Action::Capture | Action::ToggleCapture) {
-        p.rect(R::new(0.0, 0.0, item.rect.w, item.rect.h), t.bg_sunken);
-    }
-    let r = R::new(1.0, 1.0, item.rect.w - 2.0, item.rect.h - 2.0);
-    match item.style {
-        Style::Close => {
-            if pressed || focus {
-                p.round(r, 6.0, t.card_hover);
-            }
-            feedback_icons::draw(
-                p,
-                Icon::Close,
-                R::new(r.cx() - 9.0, r.cy() - 9.0, 18.0, 18.0),
-                t.text2,
-            );
-            return;
-        }
-        Style::Toggle(on) => {
-            p.switch(r, on, enabled);
-            return;
-        }
-        Style::Primary => p.round(r, 8.0, if enabled { t.accent } else { t.border_strong }),
-        Style::Choice(selected) => {
-            p.round(r, 7.0, if selected { t.accent_soft } else { t.bg_sunken });
-            if selected {
-                p.round_stroke(r, 7.0, t.accent, 1.0);
-            }
-        }
-        Style::Connection(selected) => {
-            if selected || pressed {
-                p.round(
-                    r,
-                    4.0,
-                    if selected {
-                        t.accent_soft
-                    } else {
-                        t.card_hover
-                    },
-                );
-            }
-        }
-        Style::Card | Style::Device(_) | Style::History => p.card(
-            r,
-            8.0,
-            if pressed { t.card_hover } else { t.card },
-            t.border_strong,
-        ),
-        Style::Option(_, selected) => {
-            p.round(
-                r,
-                6.0,
-                if selected {
-                    t.accent_soft
-                } else if pressed {
-                    t.card_hover
-                } else {
-                    t.card
-                },
-            );
-        }
-        Style::Chip => p.card(r, 6.0, t.bg_sunken, t.border),
-        Style::Attachment => {
-            p.round_stroke(r, 6.0, t.border_strong, 1.0);
-        }
-        Style::Plain => {
-            if pressed {
-                p.round(r, 6.0, t.card_hover);
-            }
-        }
-    }
-    if focus {
-        p.round_stroke(r.inset(2.0), 6.0, t.accent, 1.0);
-    }
-    let color = if !enabled {
-        t.text3
-    } else if matches!(item.style, Style::Primary) {
-        t.accent_fg
-    } else if matches!(item.style, Style::Choice(true) | Style::Connection(true)) {
-        t.accent
-    } else {
-        t.text
-    };
-    match item.style {
-        Style::Device(device) => {
-            let glyph = R::new(14.0, r.cy() - 16.5, 33.0, 33.0);
-            p.round(glyph, 7.0, t.bg_sunken);
-            device_icon(
-                p,
-                device,
-                R::new(glyph.cx() - 10.0, glyph.cy() - 10.0, 20.0, 20.0),
-                t.text2,
-            );
-            let tag_width = if item.tag.is_empty() {
-                0.0
-            } else {
-                label_width(&item.tag, 11.0) + 16.0
-            };
-            p.text(
-                &item.label,
-                R::new(59.0, 9.0, r.w - 108.0 - tag_width, 23.0),
-                13.0,
-                true,
-                color,
-                Align::Left,
-            );
-            p.text(
-                &item.detail,
-                R::new(59.0, 33.0, r.w - 108.0 - tag_width, 20.0),
-                11.0,
-                false,
-                t.text2,
-                Align::Left,
-            );
-            if tag_width > 0.0 {
-                let tag = R::new(r.w - 43.0 - tag_width, r.cy() - 12.0, tag_width, 24.0);
-                p.round(tag, 5.0, t.accent_soft);
-                p.text(&item.tag, tag, 11.0, false, t.accent, Align::Center);
-            }
-            feedback_icons::draw(
-                p,
-                Icon::Chevron,
-                R::new(r.w - 29.0, r.cy() - 7.5, 15.0, 15.0),
-                t.text2,
-            );
-            return;
-        }
-        Style::Option(device, selected) => {
-            device_icon(p, device, R::new(9.0, r.cy() - 8.5, 17.0, 17.0), t.text2);
-            let detail_width = if item.detail.is_empty() { 0.0 } else { 195.0 };
-            p.text(
-                &item.label,
-                R::new(36.0, 0.0, r.w - 84.0 - detail_width, r.h),
-                12.0,
-                false,
-                t.text,
-                Align::Left,
-            );
-            p.text(&item.detail, R::new(r.w - 36.0 - detail_width, 0.0, detail_width, r.h),
-                11.0, false, t.text2, Align::Right);
-            if selected {
-                feedback_icons::draw(
-                    p,
-                    Icon::Check,
-                    R::new(r.w - 28.0, r.cy() - 8.5, 17.0, 17.0),
-                    t.accent,
-                );
-            }
-            return;
-        }
-        Style::Chip => {
-            feedback_icons::draw(
-                p,
-                Icon::Image,
-                R::new(8.0, r.cy() - 6.0, 12.0, 12.0),
-                t.text2,
-            );
-            p.text(
-                &item.label,
-                R::new(25.0, 0.0, r.w - 49.0, r.h),
-                11.0,
-                false,
-                t.text2,
-                Align::Left,
-            );
-            feedback_icons::draw(
-                p,
-                Icon::Close,
-                R::new(r.w - 18.0, r.cy() - 6.0, 12.0, 12.0),
-                t.text3,
-            );
-            return;
-        }
-        Style::History => {
-            p.text(
-                &item.tag,
-                R::new(15.0, 11.0, r.w - 140.0, 20.0),
-                11.0,
-                false,
-                t.text2,
-                Align::Left,
-            );
-            p.text(
-                text("查看进度", "View progress"),
-                R::new(r.w - 125.0, 11.0, 110.0, 20.0),
-                10.0,
-                false,
-                t.text2,
-                Align::Right,
-            );
-            p.text(
-                &item.label,
-                R::new(15.0, 37.0, r.w - 30.0, 25.0),
-                13.0,
-                true,
-                t.text,
-                Align::Left,
-            );
-            p.text(
-                &item.detail,
-                R::new(15.0, 69.0, r.w - 30.0, 20.0),
-                11.0,
-                false,
-                t.text2,
-                Align::Left,
-            );
-            return;
-        }
-        _ => {}
-    }
-    if !item.detail.is_empty() {
-        p.text(
-            &item.label,
-            R::new(16.0, 10.0, r.w - 135.0, 24.0),
-            13.0,
-            true,
-            color,
-            Align::Left,
-        );
-        p.text(
-            &item.detail,
-            R::new(16.0, 36.0, r.w - 32.0, 23.0),
-            11.0,
-            false,
-            t.text2,
-            Align::Left,
-        );
-        if !item.tag.is_empty() {
-            let tag = R::new(r.w - 108.0, 17.0, 92.0, 24.0);
-            p.round(tag, 5.0, t.accent_soft);
-            p.text(&item.tag, tag, 11.0, false, t.accent, Align::Center);
-        }
-        return;
-    }
-    let icon = match item.action {
-        Action::Submit => Some(Icon::Send),
-        Action::History => Some(Icon::History),
-        Action::Back if item.root && item.rect.y < 60.0 => Some(Icon::Arrow),
-        Action::AddImage => Some(Icon::Image),
-        Action::Fallback => Some(Icon::Copy),
-        _ => None,
-    };
-    if let Some(icon) = icon {
-        let only = matches!(item.action, Action::Back) && item.rect.y < 60.0;
-        let size = if matches!(item.style, Style::Attachment) {
-            14.0
-        } else {
-            16.0
-        };
-        let font_size = if matches!(item.style, Style::Attachment) {
-            11.0
-        } else {
-            12.0
-        };
-        let width = if only {
-            size
-        } else {
-            (p.measure(&item.label, font_size, false).0.ceil() + size + 17.0).min(r.w - 12.0)
-        };
-        let x = r.cx() - width / 2.0;
-        feedback_icons::draw(
-            p,
-            icon,
-            R::new(x, r.cy() - size / 2.0, size, size),
-            if matches!(item.style, Style::Primary) {
-                color
-            } else {
-                t.text2
-            },
-        );
-        if !only {
-            p.text(
-                &item.label,
-                R::new(x + size + 7.0, 0.0, width - size - 7.0, r.h),
-                font_size,
-                false,
-                if matches!(item.style, Style::Primary) {
-                    color
-                } else {
-                    t.text2
-                },
-                Align::Left,
-            );
-        }
-    } else {
-        p.text(
-            &item.label,
-            r,
-            if matches!(item.style, Style::Connection(_)) {
-                11.0
-            } else {
-                12.0
-            },
-            false,
-            if matches!(item.action, Action::Close) {
-                t.text2
-            } else if matches!(item.action, Action::Example | Action::Diagnostics) {
-                t.accent
-            } else {
-                color
-            },
-            Align::Center,
-        );
-    }
-}
-impl Dialog {
-    pub fn new(owner: &nwg::Window, notice: nwg::NoticeSender,
-        request_capture_refresh: impl Fn() + 'static,
-        snapshot_provider: Option<Box<dyn Fn() -> Vec<Candidate>>>) -> Result<Self, String> {
-        let scale = crate::dwm::system_scale();
-        let px = |v: f32| (v * scale).round() as i32;
-        let mut overlay = nwg::Window::default();
-        nwg::Window::builder()
-            .title("")
-            .flags(nwg::WindowFlags::POPUP)
-            .ex_flags(0x0008_0080)
-            .parent(Some(owner))
-            .size((1, 1))
-            .build(&mut overlay)
-            .map_err(|e| e.to_string())?;
-        unsafe {
-            wu::SetLayeredWindowAttributes(overlay.handle.hwnd().unwrap(), 0, 48, wu::LWA_ALPHA);
-        }
-        let mut window = nwg::Window::default();
-        nwg::Window::builder()
-            .title(crate::gui::WINDOW_TITLE)
-            .flags(nwg::WindowFlags::POPUP)
-            .ex_flags(0x80)
-            .parent(Some(&overlay))
-            .size((px(WIDTH), px(660.0)))
-            .build(&mut window)
-            .map_err(|e| e.to_string())?;
-        let mut body = nwg::Frame::default();
-        nwg::Frame::builder()
-            .parent(&window)
-            .flags(nwg::FrameFlags::VISIBLE)
-            .build(&mut body)
-            .map_err(|e| e.to_string())?;
-        let hwnd = body.handle.hwnd().unwrap() as _;
-        let style = super::canvas::get_window_long(hwnd, -16);
-        super::canvas::set_window_long(hwnd, -16,
-            style | (wu::WS_VSCROLL | wu::WS_CLIPCHILDREN | wu::WS_CLIPSIBLINGS) as isize);
-        let hwnd = window.handle.hwnd().unwrap() as _;
-        let style = super::canvas::get_window_long(hwnd, -16);
-        super::canvas::set_window_long(hwnd, -16, style | 0x0200_0000);
-        let mut font = nwg::Font::default();
-        nwg::Font::builder()
-            .family("Microsoft YaHei UI")
-            .size_absolute(px(12.0) as u32)
-            .build(&mut font)
-            .map_err(|e| e.to_string())?;
-        let new_box = || -> Result<nwg::TextBox, String> {
-            let mut edit = nwg::TextBox::default();
-            edit.handle = nwg::ControlBase::build_hwnd()
-                .class_name("EDIT")
-                .parent(Some(body.handle))
-                .flags(0x4001_1044 | wu::WS_CLIPSIBLINGS)
-                .build()
-                .map_err(|e| e.to_string())?;
-            edit.set_font(Some(&font));
-            edit.set_text("");
-            edit.set_limit(4000);
-            Ok(edit)
-        };
-        let description = new_box()?;
-        let reply = new_box()?;
-        let new_input = |limit| -> Result<nwg::TextInput, String> {
-            let mut edit = nwg::TextInput::default();
-            edit.handle = nwg::ControlBase::build_hwnd()
-                .class_name("EDIT")
-                .parent(Some(body.handle))
-                .flags(0x4001_0080 | wu::WS_CLIPSIBLINGS)
-                .build()
-                .map_err(|e| e.to_string())?;
-            edit.set_font(Some(&font));
-            edit.set_text("");
-            edit.set_limit(limit);
-            Ok(edit)
-        };
-        let brand = new_input(80)?;
-        let model = new_input(120)?;
-        let new_button = |parent| -> Result<nwg::Button, String> {
-            let mut button = nwg::Button::default();
-            button.handle = nwg::ControlBase::build_hwnd()
-                .class_name("BUTTON")
-                .parent(Some(parent))
-                .flags(0x4001_000b | wu::WS_CLIPSIBLINGS)
-                .build()
-                .map_err(|e| e.to_string())?;
-            button.set_font(Some(&font));
-            Ok(button)
-        };
-        let buttons = (0..SLOTS)
-            .map(|_| new_button(body.handle))
-            .collect::<Result<Vec<_>, _>>()?;
-        let header_buttons = (0..6)
-            .map(|_| new_button(window.handle))
-            .collect::<Result<Vec<_>, _>>()?;
-        let c = Rc::new(Controls {
-            window,
-            body,
-            buttons,
-            header_buttons,
-            description,
-            brand,
-            model,
-            reply,
-            _font: font,
-            state: RefCell::new(Model::default()),
-            items: RefCell::new(Vec::new()),
-            labels: RefCell::new(Vec::new()),
-            edit_rects: RefCell::new(Vec::new()),
-            boxes: RefCell::new(Vec::new()),
-            decorations: RefCell::new(Vec::new()),
-            colors: RefCell::new(Colors::new(false)),
-            scroll: Cell::new(0.0),
-            content_height: Cell::new(0.0),
-            height: Cell::new(660.0),
-            max_height: Cell::new(740.0),
-            owner: owner.handle,
-            overlay,
-            scale: Cell::new(scale),
-            native_frame: Cell::new(false),
-            results: Arc::new(Mutex::new(Vec::new())),
-            notice,
-            updating: Cell::new(false),
-            description_count: Cell::new(0),
-            applied: RefCell::new(Default::default()),
-            scrollbar: Cell::new(None),
-            inventory_working: Cell::new(false),
-            capture_folder: RefCell::new(None),
-            request_capture_refresh: Box::new(request_capture_refresh),
-            snapshot_provider,
-        });
-        let callback = c.clone();
-        let handler = nwg::full_bind_event_handler(&c.window.handle, move |event, data, handle| {
-            use nwg::Event as E;
-            match event {
-                E::OnWindowClose => {
-                    if let nwg::EventData::OnWindowClose(close) = data {
-                        close.close(false);
-                    }
-                    callback.action(Action::Close);
-                }
-                E::OnKeyEsc => {
-                    if callback.state.borrow().menu {
-                        callback.state.borrow_mut().menu = false;
-                        callback.rebuild();
-                    } else {
-                        callback.action(Action::Close);
-                    }
-                }
-                E::OnButtonClick => {
-                    let items = callback.items.borrow();
-                    let mut bi = 0;
-                    let mut ri = 0;
-                    let mut action = None;
-                    for item in items.iter() {
-                        let button = if item.root {
-                            let b = &callback.header_buttons[ri];
-                            ri += 1;
-                            b
-                        } else {
-                            let b = &callback.buttons[bi];
-                            bi += 1;
-                            b
-                        };
-                        if button.handle == handle {
-                            action = Some(item.action.clone());
-                            break;
-                        }
-                    }
-                    drop(items);
-                    if let Some(action) = action {
-                        callback.action(action);
-                    }
-                }
-                E::OnTextInput
-                    if handle == callback.description.handle
-                            || handle == callback.brand.handle
-                            || handle == callback.model.handle =>
-                {
-                    if handle == callback.description.handle {
-                        callback.description_count.set(callback.description.text().chars().count());
-                        callback.invalidate_count();
-                    }
-                    if !callback.updating.get() {
-                        let rebuild = callback.state.try_borrow_mut()
-                            .map(|mut model| model.edit_draft()).unwrap_or(false);
-                        if rebuild {
-                            callback.rebuild();
-                        }
-                    }
-                }
-                _ => {}
-            }
-        });
-        let mut raw = Vec::new();
-        {
-            let c = c.clone();
-            let handle = c.overlay.handle;
-            raw.push(
-                nwg::bind_raw_event_handler(&handle, 0x10159, move |hwnd, msg, _, _| match msg {
-                    wu::WM_PAINT => unsafe {
-                        let mut ps: wu::PAINTSTRUCT = std::mem::zeroed();
-                        let dc = wu::BeginPaint(hwnd, &mut ps);
-                        let mut r = std::mem::zeroed();
-                        wu::GetClientRect(hwnd, &mut r);
-                        let brush = winapi::um::wingdi::CreateSolidBrush(colorref(0xFF202B23));
-                        wu::FillRect(dc, &r, brush);
-                        winapi::um::wingdi::DeleteObject(brush as _);
-                        wu::EndPaint(hwnd, &ps);
-                        Some(0)
-                    },
-                    wu::WM_LBUTTONDOWN => {
-                        c.window.set_focus();
-                        Some(0)
-                    }
-                    wu::WM_ERASEBKGND => Some(1),
-                    _ => None,
-                })
-                .map_err(|e| e.to_string())?,
-            );
-        }
-        c.update_input_prompts();
-        for handle in [c.description.handle, c.reply.handle] {
-            let c = c.clone();
-            raw.push(nwg::bind_raw_event_handler(&handle,0x1015a,move|hwnd,msg,_,_|{
-                if msg==wu::WM_PAINT {unsafe{
-                    let result=winapi::um::commctrl::DefSubclassProc(hwnd,msg,0,0);
-                    let is_description=c.description.handle.hwnd()==Some(hwnd);
-                    let empty=if is_description{c.description.text().is_empty()}else{c.reply.text().is_empty()};
-                    if empty&&wu::GetFocus()!=hwnd {
-                        let dc=wu::GetDC(hwnd);let old=winapi::um::wingdi::SelectObject(dc,c._font.handle as _);winapi::um::wingdi::SetTextColor(dc,colorref(c.colors.borrow().theme.text3));winapi::um::wingdi::SetBkMode(dc,1);
-                        let mut rect=std::mem::zeroed();wu::GetClientRect(hwnd,&mut rect);
-                        let hint=if is_description{if c.state.borrow().software{text("例如：修改设置后点击保存出现报错，重新打开软件后设置没有保留。","For example: saving settings shows an error, and the changes are lost after reopening the app.")}else{text("例如：接收器已经连接，官方驱动可以看到电量，但这里一直显示未知。","For example: the receiver is connected and the official driver shows the battery, but it stays unknown here.")}}else{text("补充测试结果、固件版本或新的问题表现…","Add test results, firmware versions or new observations…")};
-                        let wide=crate::win32::to_wide(hint);wu::DrawTextW(dc,wide.as_ptr(),-1,&mut rect,wu::DT_WORDBREAK|wu::DT_NOPREFIX);winapi::um::wingdi::SelectObject(dc,old);wu::ReleaseDC(hwnd,dc);
-                    }
-                    return Some(result);
-                }}
-                if msg==wu::WM_SETFOCUS||msg==wu::WM_KILLFOCUS {unsafe{wu::InvalidateRect(hwnd,std::ptr::null(),0);}}
-                None
-            }).map_err(|e|e.to_string())?);
-        }
-        for (body, handle) in [(false, c.window.handle), (true, c.body.handle)] {
-            let c = c.clone();
-            let content_buffer = RefCell::new(super::gfx::Canvas::new());
-            let control_buffer = RefCell::new(super::gfx::Canvas::new());
-            let control_buffer_size = Cell::new((0, 0));
-            let fonts = RefCell::new(
-                super::gfx::Fonts::new("Microsoft YaHei UI").ok_or("Font initialization failed")?,
-            );
-            raw.push(
-                nwg::bind_raw_event_handler(
-                    &handle,
-                    0x10150 + usize::from(body),
-                    move |hwnd, msg, wp, lp| match msg {
-                        wu::WM_CONTEXTMENU if c.history_context_menu(wp as _, lp) => Some(0),
-                        wu::WM_ERASEBKGND => Some(1),
-                        wu::WM_PAINT | wu::WM_PRINTCLIENT => unsafe {
-                            let mut ps: wu::PAINTSTRUCT = std::mem::zeroed();
-                            let dc = if msg == wu::WM_PAINT {
-                                wu::BeginPaint(hwnd, &mut ps)
-                            } else {
-                                wp as _
-                            };
-                            let mut rect = std::mem::zeroed();
-                            wu::GetClientRect(hwnd, &mut rect);
-                            let mut canvas = content_buffer.borrow_mut();
-                            let mut fonts = fonts.borrow_mut();
-                            let colors = c.colors.borrow();
-                            let mem = canvas.ensure(dc as isize, rect.right, rect.bottom);
-                            crate::win32::FillRect(
-                                mem as _,
-                                &crate::win32::Rect {
-                                    left: 0,
-                                    top: 0,
-                                    right: rect.right,
-                                    bottom: rect.bottom,
-                                },
-                                colors.brush,
-                            );
-                            let dirty = if msg == wu::WM_PAINT { ps.rcPaint } else { rect };
-                            let scroll = if body { c.scroll.get() } else { 0.0 };
-                            let damage = R::new(dirty.left as f32 / c.scale.get(),
-                                dirty.top as f32 / c.scale.get() + scroll,
-                                (dirty.right - dirty.left) as f32 / c.scale.get(),
-                                (dirty.bottom - dirty.top) as f32 / c.scale.get());
-                            canvas.paint(
-                                &mut fonts,
-                                &colors.theme,
-                                c.scale.get(),
-                                scroll,
-                                rect.right as f32 / c.scale.get(),
-                                rect.bottom as f32 / c.scale.get(),
-                                |p| draw(&c, p, body, damage),
-                            );
-                            super::gfx::blit(dc as isize, mem, rect.right, rect.bottom);
-                            if msg == wu::WM_PAINT {
-                                wu::EndPaint(hwnd, &ps);
-                            }
-                            Some(0)
-                        },
-                        wu::WM_DRAWITEM => unsafe {
-                            let draw = &*(lp as *const wu::DRAWITEMSTRUCT);
-                            let items = c.items.borrow();
-                            let mut bi = 0;
-                            let mut ri = 0;
-                            let item = items.iter().find(|i| {
-                                let button = if i.root {
-                                    let b = &c.header_buttons[ri];
-                                    ri += 1;
-                                    b
-                                } else {
-                                    let b = &c.buttons[bi];
-                                    bi += 1;
-                                    b
-                                };
-                                button.handle.hwnd() == Some(draw.hwndItem)
-                            });
-                            if let Some(item) = item {
-                                let w = draw.rcItem.right - draw.rcItem.left;
-                                let h = draw.rcItem.bottom - draw.rcItem.top;
-                                let mut buffer = control_buffer.borrow_mut();
-                                let mut fonts = fonts.borrow_mut();
-                                let colors = c.colors.borrow();
-                                let size = layout::buffer_size(control_buffer_size.get(), (w, h));
-                                control_buffer_size.set(size);
-                                let mem = buffer.ensure(draw.hDC as isize, size.0, size.1);
-                                crate::win32::FillRect(
-                                    mem as _,
-                                    &crate::win32::Rect {
-                                        left: 0,
-                                        top: 0,
-                                        right: w,
-                                        bottom: h,
-                                    },
-                                    if matches!(item.action, Action::Diagnostics | Action::ToggleDiagnostics | Action::Capture | Action::ToggleCapture) {
-                                        colors.sunken_brush
-                                    } else {
-                                        colors.brush
-                                    },
-                                );
-                                buffer.paint(
-                                    &mut fonts,
-                                    &colors.theme,
-                                    c.scale.get(),
-                                    0.0,
-                                    w as f32 / c.scale.get(),
-                                    h as f32 / c.scale.get(),
-                                    |p| {
-                                        draw_button(
-                                            p,
-                                            item,
-                                            draw.itemState & 1 != 0,
-                                            draw.itemState & 0x10 != 0,
-                                            draw.itemState & 4 == 0,
-                                        )
-                                    },
-                                );
-                                super::gfx::blit(draw.hDC as isize, mem, w, h);
-                            }
-                            Some(1)
-                        },
-                        wu::WM_CTLCOLOREDIT | wu::WM_CTLCOLORSTATIC => unsafe {
-                            let colors = c.colors.borrow();
-                            winapi::um::wingdi::SetTextColor(wp as _, colorref(colors.theme.text));
-                            winapi::um::wingdi::SetBkColor(wp as _, colorref(colors.theme.card));
-                            Some(colors.brush as isize)
-                        },
-                        wu::WM_MOUSEWHEEL => {
-                            let delta = (wp >> 16) as i16 as f32;
-                            c.scroll.set(c.scroll.get() - delta / 120.0 * 66.0);
-                            c.layout(false);
-                            Some(0)
-                        }
-                        wu::WM_VSCROLL if body => {
-                            let action = wp as u16 as u32;
-                            let mut scroll = c.scroll.get();
-                            match action {
-                                0 => scroll -= 24.0,
-                                1 => scroll += 24.0,
-                                2 => scroll -= c.body_height(),
-                                3 => scroll += c.body_height(),
-                                4 | 5 => unsafe {
-                                    let mut info: wu::SCROLLINFO = std::mem::zeroed();
-                                    info.cbSize = std::mem::size_of::<wu::SCROLLINFO>() as u32;
-                                    info.fMask = wu::SIF_TRACKPOS;
-                                    wu::GetScrollInfo(hwnd, wu::SB_VERT as i32, &mut info);
-                                    scroll = info.nTrackPos as f32;
-                                },
-                                _ => {}
-                            }
-                            c.scroll.set(scroll);
-                            c.layout(false);
-                            Some(0)
-                        }
-                        wu::WM_TIMER if !body && wp == capture::TIMER => {
-                            if c.state.borrow().view == View::Capture {
-                                if !crate::capture::status().running { c.finish_capture(); }
-                                c.rebuild_position(false);
-                            } else { c.stop_capture_timer(); }
-                            Some(0)
-                        }
-                        wu::WM_NCHITTEST if !body => {
-                            let mut point = winapi::shared::windef::POINT {
-                                x: lp as i16 as i32,
-                                y: (lp >> 16) as i16 as i32,
-                            };
-                            unsafe {
-                                wu::ScreenToClient(hwnd, &mut point);
-                            }
-                            if point.y as f32 / c.scale.get() < 70.0
-                                && point.x as f32 / c.scale.get() < WIDTH - 190.0
-                            {
-                                Some(wu::HTCAPTION as isize)
-                            } else {
-                                None
-                            }
-                        }
-                        _ => None,
-                    },
-                )
-                .map_err(|e| e.to_string())?,
-            );
-        }
-        c.rebuild();
-        Ok(Self {
-            controls: c,
-            handler: Some(handler),
-            raw,
-        })
-    }
-    pub fn show(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool) {
-        self.show_mode(owner, devices, dark, history, false);
-    }
-    pub fn show_software(&self, owner: &nwg::Window, dark: bool) {
-        self.show_mode(owner, Vec::new(), dark, false, true);
-    }
-    fn show_mode(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool, software: bool) {
-        let c = &self.controls;
-        c.remember_reply();
-        if c.state.borrow().view == View::Capture { c.finish_capture(); }
-        *c.colors.borrow_mut() = Colors::new(dark);
-        c.update_input_prompts();
-        let reset = if software { c.state.borrow_mut().reopen_software() }
-            else { c.state.borrow_mut().reopen(devices, history) };
-        if reset {
-            c.stop_capture_timer();
-            crate::capture::clear();
-            *c.capture_folder.borrow_mut() = None;
-            c.reset_inputs();
-        }
-        let hwnd = c.window.handle.hwnd().unwrap() as _;
-        let monitor =
-            unsafe { crate::win32::MonitorFromWindow(owner.handle.hwnd().unwrap() as _, 2) };
-        let mut info = crate::win32::MonitorInfo {
-            cb_size: std::mem::size_of::<crate::win32::MonitorInfo>() as u32,
-            ..Default::default()
-        };
-        let scale = c.scale.get();
-        let valid = unsafe { crate::win32::GetMonitorInfoW(monitor, &mut info) } != 0;
-        let height = if valid {
-            ((info.rc_work.height() as f32 - 32.0).min(owner.size().1 as f32 - 72.0) / scale)
-                .min(740.0)
-                .max(320.0)
-        } else {
-            740.0
-        };
-        c.max_height.set(height);
-        let (x, y) = owner.position();
-        let (w, h) = owner.size();
-        let (dw, dh) = c.window.size();
-        let mut x = x + (w as i32 - dw as i32) / 2;
-        let mut y = y + (h as i32 - dh as i32) / 2;
-        if valid {
-            x = x
-                .max(info.rc_work.left)
-                .min((info.rc_work.right - dw as i32).max(info.rc_work.left));
-            y = y
-                .max(info.rc_work.top)
-                .min((info.rc_work.bottom - dh as i32).max(info.rc_work.top));
-        }
-        c.window.set_position(x, y);
-        crate::dwm::set_dark_titlebar(hwnd, dark);
-        c.rebuild();
-        c.overlay.set_visible(true);
-        unsafe {
-            wu::EnableWindow(owner.handle.hwnd().unwrap(), 0);
-        }
-        c.window.set_visible(true);
-        c.window.set_focus();
-        c.prepare_software_diagnostics();
-        c.prepare_inventory();
-        if history && !c.state.borrow().busy() {
-            c.work(Task::History, || ResultMessage::History(client::load_history()));
-        }
-    }
-    pub fn poll(&self) {
-        self.controls.complete();
-    }
-}
-impl Drop for Dialog {
-    fn drop(&mut self) {
-        self.controls.stop_capture_timer();
-        crate::capture::clear();
-        for raw in self.raw.drain(..) {
-            let _ = nwg::unbind_raw_event_handler(&raw);
-        }
-        if let Some(handler) = self.handler.take() {
-            nwg::unbind_event_handler(&handler);
-        }
     }
 }

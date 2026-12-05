@@ -80,11 +80,11 @@ fn prove_input(api: &HidApi, i: &HidInterface) -> Option<Layout> {
     })
 }
 
-fn select_with<'a>(
-    interfaces: &'a [HidInterface],
+fn select_with(
+    interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
     mut proof: impl FnMut(&HidInterface) -> Option<Layout>,
-) -> Vec<(&'a HidInterface, String, Layout)> {
+) -> Vec<(&HidInterface, String, Layout)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         let Some(key) = parent(i).filter(|key| physical_parent(key)) else {
@@ -245,10 +245,10 @@ mod tests {
         second.path = second.path.replace("fixture", "other");
         let layout = Layout { report_id: 4, windows_bytes: WINDOWS_REPORT_BYTES };
         assert_eq!(
-            select_with(&[first.clone()], |_| Some(parent()), |_| Some(layout)).len(),
+            select_with(std::slice::from_ref(&first), |_| Some(parent()), |_| Some(layout)).len(),
             1
         );
-        assert!(select_with(&[first.clone()], |_| None, |_| Some(layout)).is_empty());
+        assert!(select_with(std::slice::from_ref(&first), |_| None, |_| Some(layout)).is_empty());
         assert!(select_with(
             &[first.clone(), second],
             |_| Some(parent()),

@@ -129,7 +129,7 @@ impl<C: Channel> Session<C> {
                 };
                 let response = match self
                     .channel
-                    .receive(left.as_millis().max(1).min(150) as u32)
+                    .receive(left.as_millis().clamp(1, 150) as u32)
                 {
                     Ok(response) => response,
                     Err(_) => continue,
@@ -593,7 +593,7 @@ impl StageTable {
             return None;
         }
         for (index, row) in raw[3..3 + usize::from(raw[2]) * 7]
-            .chunks_exact(7)
+            .as_chunks::<7>().0.iter()
             .enumerate()
         {
             if row[0] != index as u8 + base || axes(&row[1..5]).is_none() {
@@ -966,7 +966,7 @@ mod tests {
         }
         for pid in [0x00b4, 0x00b9, 0x00c5, 0x00cd] {
             let device = battery_interface(pid, "aaaa");
-            let target = discover_targets(&[device.clone()]).remove(0);
+            let target = discover_targets(std::slice::from_ref(&device)).remove(0);
             let mut session = battery_session(&device, 128);
             assert_eq!(session.read_snapshot(&target).unwrap().battery.unwrap().percent, Some(50));
             assert!(session.read_snapshot(&target).is_err());
@@ -990,7 +990,7 @@ mod tests {
     fn battery_only_polls_busy_echo_and_stale_replies_without_changing_transaction() {
         for pid in [0x00b4, 0x00b9, 0x00c5, 0x00cd] {
             let device = battery_interface(pid, "aaaa");
-            let target = discover_targets(&[device.clone()]).remove(0);
+            let target = discover_targets(std::slice::from_ref(&device)).remove(0);
             let request = packet(0x1f, 7, 0x80, 2, &[]);
             let mut session = battery_session(&device, 255);
             let mut frames = VecDeque::from([
@@ -1016,7 +1016,7 @@ mod tests {
                 for frame in [vec![], reply(&request, 5, &[]), reply(&request, 2, &[0]),
                     reply(&request, 2, &[0, 2]), reply(&request, 2, &[0, 1, 0])] {
                     let device = battery_interface(pid, "aaaa");
-                    let target = discover_targets(&[device.clone()]).remove(0);
+                    let target = discover_targets(std::slice::from_ref(&device)).remove(0);
                     let mut session = battery_session(&device, raw);
                     session.channel.frames.pop_back();
                     session.channel.frames.push_back(frame);

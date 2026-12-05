@@ -116,7 +116,7 @@ impl Frame {
         let avail = w.max(120.0);
         let bp = Breakpoint::of(avail);
         let pad = bp.pad_x();
-        let width = (avail - pad * 2.0).min(PAGE_MAX_W).max(60.0);
+        let width = (avail - pad * 2.0).clamp(60.0, PAGE_MAX_W);
         let top = CONTENT_TOP + PAGE_PAD_TOP;
         Frame {
             content: super::gfx::R::new((avail - width) / 2.0, top, width, (h - top).max(0.0)),

@@ -166,9 +166,7 @@ impl DeviceBackend for VgnBeiying {
         let mut device = HidDevice::open(interface)?;
         read_with(target, |request, timeout| {
             let started = Instant::now();
-            let Some(selected) = model(interface) else {
-                return None;
-            };
+            let selected = model(interface)?;
             let response = device.transact(request, timeout, |reply| {
                 battery(reply, selected).is_some()
             });
@@ -289,7 +287,7 @@ mod tests {
     fn only_exact_collection_report_and_identity_are_eligible() {
         let valid = interface(0x258a, 0x024f, "one");
         assert!(model(&valid).is_some());
-        assert_eq!(candidates(&[valid.clone()]).len(), 1);
+        assert_eq!(candidates(std::slice::from_ref(&valid)).len(), 1);
         for (vid, pid, page, usage, input, output) in [
             (0x3554, 0xfa09, 0xff02, 2, 20, 20),
             (0x258a, 0x010c, 0xff02, 2, 20, 20),
@@ -314,8 +312,7 @@ mod tests {
             .replace("col02", "col03")
             .replace("&0002", "&0003");
         assert!(candidates(&[valid.clone(), sibling]).is_empty());
-        let mut duplicate = valid.clone();
-        duplicate.path = duplicate.path.replace("&0002#", "&0002#");
+        let duplicate = valid.clone();
         assert!(candidates(&[valid, duplicate]).is_empty());
     }
 

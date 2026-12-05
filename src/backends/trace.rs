@@ -51,6 +51,7 @@ const LIMIT: usize = 128;
 static EVENTS: OnceLock<Mutex<VecDeque<Event>>> = OnceLock::new();
 static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+#[allow(clippy::too_many_arguments)]
 pub fn record(
     interface: &crate::hid::HidInterface,
     backend: BackendId,
@@ -66,6 +67,7 @@ pub fn record(
         reply_bytes, started, outcome, None);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_sample(
     interface: &crate::hid::HidInterface, backend: BackendId, operation: &'static str,
     feature: u16, function: u8, request_bytes: usize, reply_bytes: usize,
@@ -75,6 +77,7 @@ pub fn record_sample(
         reply_bytes, started, outcome, measured);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn record_address(
     interface: &crate::hid::HidInterface, backend: BackendId, address: u8,
     operation: &'static str, feature: u16, function: u8, request_bytes: usize,
@@ -84,6 +87,7 @@ pub fn record_address(
         request_bytes, reply_bytes, started, outcome, None);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_scoped(
     interface: &crate::hid::HidInterface, backend: BackendId, address: Option<u8>,
     operation: &'static str, feature: u16, function: u8, request_bytes: usize,

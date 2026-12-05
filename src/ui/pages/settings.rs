@@ -1,0 +1,634 @@
+use super::*;
+
+// ───────────────────────── 设置页 ─────────────────────────
+
+pub fn settings_header(p: &mut Painter, ui: &mut Ui, d: &Data, f: &Frame) {
+    let header = R::new(0.0, layout::CONTENT_TOP, f.viewport.w,
+        layout::SETTINGS_BODY_TOP - layout::CONTENT_TOP);
+    p.rect(header, p.t.bg);
+    ui.chrome_hot(header, Act::None);
+    let mut c = Cursor::new(f);
+    let previous = if d.selected.is_some() { Page::Battery } else { Page::Home };
+    let content_hits = ui.hots.len();
+    page_heading(p, ui, &mut c, crate::tr!("设置"), Some(Act::Nav(previous)));
+    ui.chrome.extend(ui.hots.drain(content_hits..));
+    let tabs_w = c.w.min(660.0);
+    let container = R::new(c.x, c.y, tabs_w, 36.0);
+    p.round(container, 9.0, p.t.bg_sunken);
+    p.round_stroke(container, 9.0, p.t.border, 1.0);
+    let tabs = [
+        (SettingsSection::General, crate::tr!("常规")),
+        (SettingsSection::Battery, crate::tr!("电量与托盘")),
+        (SettingsSection::Data, crate::tr!("数据与存储")),
+        (SettingsSection::About, crate::tr!("关于")),
+    ];
+    let tab_width = (container.w - 6.0) / tabs.len() as f32;
+    for (index, (section, label)) in tabs.into_iter().enumerate() {
+        let r = R::new(container.x + 3.0 + index as f32 * tab_width, container.y + 3.0, tab_width, 30.0);
+        let on = section == ui.settings_section;
+        let act = Act::SettingsSection(section);
+        if on {
+            p.round(r, 7.0, p.t.accent);
+            p.text(label, r, 12.5, true, p.t.accent_fg, Align::Center);
+        } else {
+            if ui.hover == Some(act) {
+                p.round(r, 7.0, with_alpha(p.t.text, 0x0E));
+            }
+            p.text(label, r, 12.5, false, p.t.text2, Align::Center);
+        }
+        ui.chrome_hot(r, act);
+    }
+    p.hline(c.x, c.x + c.w, c.y + 44.0, p.t.border);
+}
+
+pub(super) fn settings(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mut Cursor) {
+    match ui.settings_section {
+        SettingsSection::General => settings_general(p, ui, d, c),
+        SettingsSection::Battery => settings_battery(p, ui, d, c),
+        SettingsSection::Data => settings_data(p, ui, d, c),
+        SettingsSection::About => settings_about(p, ui, d, c),
+    }
+}
+
+fn settings_general(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
+    c.h2(p, crate::tr!("外观"), true);
+    let card = c.card(p, layout::ROW_H * 2.0);
+    let mut y = card.y;
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("语言"),
+            Some(crate::tr!("立即生效，无需重启")),
+            180.0,
+        );
+        drop_button(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 180.0, 30.0),
+            Drop::Language,
+            d,
+        );
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("配色"),
+            Some(crate::tr!("跟随系统或手动选择")),
+            210.0,
+        );
+        let sel = ui.theme_pref.min(2) as usize;
+        segmented(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 210.0, 30.0),
+            &[
+                crate::tr!("跟随系统"),
+                crate::tr!("浅色"),
+                crate::tr!("深色"),
+            ],
+            sel,
+            |i| Act::SetTheme(i as u8),
+        );
+    }
+    c.y = card.bottom();
+
+    c.h2(p, crate::tr!("启动与窗口"), false);
+    let card = c.card(p, layout::ROW_H * 2.0);
+    let mut y = card.y;
+    // 开机自启
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("开机自动启动"),
+            Some(d.autostart_text),
+            40.0,
+        );
+        // 真实状态从 `autostart` 模块来，这里只显示；点击发 Toggle。
+        // 开关的布尔量也直接用状态机的值：以前是 `autostart_text.contains("已启用")`，
+        // 文案一改开关就跟着错（而它俩本来没有关系）。
+        let on = d.autostart_on;
+        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+        p.switch(sw, on, true);
+        ui.hot(sw, Act::Toggle(Pref::AutoStart));
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+    // 关闭窗口动作
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("关闭窗口动作"),
+            Some(crate::tr!("点击窗口右上角 × 按钮时的操作")),
+            160.0,
+        );
+        drop_button(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 160.0, 30.0),
+            Drop::CloseMode,
+            d,
+        );
+    }
+    c.y = card.bottom();
+}
+
+fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
+    c.h2(p, crate::tr!("托盘与任务栏"), true);
+    let card = c.card(p, layout::ROW_H * if d.cfg.tray_enabled { 3.0 } else { 2.0 });
+    let mut y = card.y;
+    // 托盘
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("显示托盘图标"),
+            Some(crate::tr!("隐藏托盘图标后，可通过主窗口或任务栏入口使用")),
+            40.0,
+        );
+        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+        p.switch(sw, d.cfg.tray_enabled, true);
+        ui.hot(sw, Act::Toggle(Pref::TrayEnabled));
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("在任务栏显示电量"),
+            Some(crate::tr!("显示全部有电量设备，点击打开快速查看")),
+            40.0,
+        );
+        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+        p.switch(sw, d.cfg.taskbar_widget_enabled, true);
+        ui.hot(sw, Act::Toggle(Pref::TaskbarWidget));
+        if d.cfg.tray_enabled {
+            row_rule(p, card, area);
+        }
+        y += layout::ROW_H;
+    }
+    if d.cfg.tray_enabled {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("标准托盘图标设备"),
+            Some(crate::tr!("任务栏电量条会同时显示全部有电量设备")),
+            180.0,
+        );
+        drop_button(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 180.0, 30.0),
+            Drop::TrayDevice,
+            d,
+        );
+    }
+    c.y = card.bottom();
+    c.h2(p, crate::tr!("通知与告警"), false);
+    let card = c.card(p, layout::ROW_H);
+    {
+        let area = row_area(card, card.y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("低电量系统通知"),
+            Some(crate::tr!("低于 20% 时通过 Windows 通知提醒")),
+            40.0,
+        );
+        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+        p.switch(sw, d.cfg.notify_low_battery, d.native_notifications_supported);
+        if d.native_notifications_supported {
+            ui.hot(sw, Act::Toggle(Pref::LowBatteryNotify));
+        }
+    }
+    c.y = card.bottom();
+    c.h2(p, crate::tr!("设备采样与通信"), false);
+    let card = c.card(p, layout::ROW_H * 2.0);
+    let mut y = card.y;
+    // 刷新间隔
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("后台刷新间隔"),
+            Some(crate::tr!("读取设备状态的频率")),
+            150.0,
+        );
+        drop_button(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 150.0, 30.0),
+            Drop::Refresh,
+            d,
+        );
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+    // 缓存有效期
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("快照缓存有效期"),
+            Some(crate::tr!("启用缓存可更快加载数据；关闭缓存则会每次实时向设备读取")),
+            150.0,
+        );
+        drop_button(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 150.0, 30.0),
+            Drop::CacheTtl,
+            d,
+        );
+    }
+    c.y = card.bottom();
+}
+
+fn compact_path(path: &str, max_len: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    if chars.len() <= max_len {
+        path.to_string()
+    } else if max_len <= 3 {
+        chars[..max_len].iter().collect()
+    } else {
+        let prefix_len = 12.min(max_len - 3);
+        let prefix: String = chars[..prefix_len].iter().collect();
+        let suffix_len = max_len - prefix_len - 3;
+        let suffix: String = chars[chars.len() - suffix_len..].iter().collect();
+        format!("{prefix}...{suffix}")
+    }
+}
+
+
+fn settings_data(p: &mut Painter, ui: &mut Ui, _d: &Data, c: &mut Cursor) {
+    c.h2(p, crate::tr!("数据备份与历史"), true);
+    let card = c.card(p, layout::ROW_H * 2.0);
+    let mut y = card.y;
+    // 备份与还原
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("备份与还原"),
+            Some(crate::tr!("将设备的完整参数设置备份为本地文本文件")),
+            230.0,
+        );
+        let b1 = R::new(ctl.x, ctl.cy() - 15.0, 105.0, 30.0);
+        button(p, ui, b1, crate::tr!("备份到文件"), false, Act::Backup);
+        let b2 = R::new(b1.right() + 10.0, ctl.cy() - 15.0, 105.0, 30.0);
+        button(p, ui, b2, crate::tr!("从文件还原"), false, Act::Restore);
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+    // 历史记录
+    {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::tr!("电量历史"),
+            Some(crate::tr!("电量采样点，最多保留 48 小时")),
+            230.0,
+        );
+        let b1 = R::new(ctl.x, ctl.cy() - 15.0, 130.0, 30.0);
+        button(
+            p,
+            ui,
+            b1,
+            crate::tr!("打开所在文件夹"),
+            false,
+            Act::OpenHistoryFolder,
+        );
+        let b2 = R::new(b1.right() + 10.0, ctl.cy() - 15.0, 80.0, 30.0);
+        button(p, ui, b2, crate::tr!("清空"), false, Act::ClearHistory);
+    }
+    c.y = card.bottom();
+
+    // ---- 存储路径 ----
+    c.h2(p, crate::tr!("存储路径管理"), false);
+    let card = c.card(p, layout::ROW_H * 2.0);
+    {
+        // 历史文件
+        let area = row_area(card, card.y);
+        let hp = crate::history::history_path().display().to_string();
+        let short_hp = compact_path(&hp, 36);
+        let status = if crate::history::history_path_is_custom() {
+            crate::tr!("已自定义")
+        } else {
+            crate::tr!("默认")
+        };
+        let title = crate::trf!("历史文件保存位置（{status}）", status = status);
+        let ctl = row_label(p, area, &title, Some(&short_hp), 128.0);
+        let b1 = R::new(ctl.right() - 54.0, ctl.cy() - 15.0, 54.0, 30.0);
+        button(p, ui, b1, crate::tr!("更改"), false, Act::ChangeHistoryPath);
+        let b2 = R::new(b1.x - 62.0, ctl.cy() - 15.0, 54.0, 30.0);
+        button(p, ui, b2, crate::tr!("默认"), false, Act::ResetHistoryPath);
+        row_rule(p, card, area);
+    }
+    {
+        // 设置文件
+        let area = row_area(card, card.y + layout::ROW_H);
+        let sp = crate::paths::settings_file().display().to_string();
+        let short_sp = compact_path(&sp, 36);
+        let status = if crate::paths::custom_settings_file().is_some() {
+            crate::tr!("已自定义")
+        } else {
+            crate::tr!("默认")
+        };
+        let title = crate::trf!("设置文件保存位置（{status}）", status = status);
+        let ctl = row_label(p, area, &title, Some(&short_sp), 128.0);
+        let b1 = R::new(ctl.right() - 54.0, ctl.cy() - 15.0, 54.0, 30.0);
+        button(
+            p,
+            ui,
+            b1,
+            crate::tr!("更改"),
+            false,
+            Act::ChangeSettingsPath,
+        );
+        let b2 = R::new(b1.x - 62.0, ctl.cy() - 15.0, 54.0, 30.0);
+        button(p, ui, b2, crate::tr!("默认"), false, Act::ResetSettingsPath);
+    }
+    c.y = card.bottom();
+
+}
+
+fn settings_about(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
+    use crate::ui::feedback_icons::{self, Icon as FeedbackIcon};
+
+    let t = p.t;
+    let tr = |zh: &'static str, en: &'static str| {
+        if crate::i18n::english() { en } else { zh }
+    };
+    let light = t.bg == crate::ui::theme::LIGHT.bg;
+    let sunken = if light { 0xFFF5F7F4 } else { t.bg_sunken };
+    let hover = if light { 0xFFF3F6F0 } else { t.card_hover };
+    let w = c.w.min(760.0);
+    let x = c.x + (c.w - w) / 2.0;
+    let y = c.y + if c.w < 730.0 { 25.0 } else { 34.0 };
+
+    let draw_button = |p: &mut Painter, ui: &mut Ui, r: R, label: &str,
+                       act: Act, next: bool| {
+        let fill = if ui.hover == Some(act) { hover } else { t.card };
+        p.card(r, 8.0, fill, t.border_strong);
+        let suffix_w = if next { 23.0 } else { 0.0 };
+        let label_rect = R::new(r.x + 10.0, r.y, r.w - 20.0 - suffix_w, r.h);
+        p.text(
+            label,
+            label_rect,
+            12.0,
+            false,
+            t.text,
+            Align::Center,
+        );
+        if next {
+            feedback_icons::draw(p, FeedbackIcon::Next,
+                R::new(r.right() - 24.0, r.cy() - 8.0, 16.0, 16.0), t.text);
+        }
+        ui.hot(r, act);
+    };
+
+    let logo = R::new(x, y, 58.0, 58.0);
+    p.image_rounded(crate::ui::gfx::about_icon_bitmap(), logo, 15.0);
+    let brand_x = logo.right() + 15.0;
+    let brand_w = p.measure(crate::gui::WINDOW_TITLE, 23.0, true).0.ceil() + 12.0;
+    p.text(crate::gui::WINDOW_TITLE, R::new(brand_x, y, brand_w, 36.0),
+        23.0, true, t.text, Align::Left);
+    let version = format!("v{}", d.version);
+    let version_w = p.measure(&version, 13.0, true).0 + 20.0;
+    let badge = R::new(brand_x + brand_w + 12.0, y + 4.0, version_w, 28.0);
+    p.round(badge, 7.0, t.accent_soft);
+    p.text(&version, badge, 13.0, true, t.accent, Align::Center);
+    let check_label = tr("检查更新", "Check for updates");
+    let check_w = (p.measure(check_label, 12.0, false).0 + 30.0).max(86.0);
+    let check = R::new(badge.right() + 10.0, y, check_w, 36.0);
+    if d.store.phase != crate::store::Phase::Unsupported {
+        if d.store.phase.busy() {
+            p.text(check_label, check, 12.0, false, t.text3, Align::Center);
+        } else {
+            draw_button(p, ui, check, check_label, Act::CheckUpdate, false);
+        }
+    }
+    p.text(tr("所有设备的电量，一眼就好。", "Battery levels at a glance."),
+        R::new(brand_x, y + 36.0, w - (brand_x - x), 19.0),
+        12.0, false, t.text2, Align::Left);
+
+    let row_h = 74.0;
+    let update = R::new(x, logo.bottom() + 24.0, w, 0.0);
+    let update_h = crate::ui::store_updates::card(p, ui, &d.store, update, false);
+    let project_y = if update_h > 0.0 { update.y + update_h + 18.0 } else { update.y };
+    let project = R::new(x, project_y, w, row_h);
+    p.card(project, 10.0, t.card, t.border);
+    let repo_w = (p.measure("GitHub", 12.0, false).0 + 53.0).max(86.0);
+    let repo = R::new(project.right() - 18.0 - repo_w, project.cy() - 18.0, repo_w, 36.0);
+    let store_label = tr("微软商城", "Microsoft Store");
+    let store_w = (p.measure(store_label, 12.0, false).0 + 53.0).max(86.0);
+    let store = R::new(repo.x - 8.0 - store_w, repo.y, store_w, repo.h);
+    let project_text_w = store.x - (project.x + 18.0) - 16.0;
+    p.text(tr("项目主页", "Project homepage"),
+        R::new(project.x + 18.0, project.y + 14.0, project_text_w, 22.0),
+        14.0, false, t.text, Align::Left);
+    p.text(tr("查看源代码、支持设备与更新记录", "Source code, supported devices and updates"),
+        R::new(project.x + 18.0, project.y + 41.0, project_text_w, 19.0),
+        12.0, false, t.text2, Align::Left);
+    draw_button(p, ui, store, store_label, Act::OpenStore, true);
+    draw_button(p, ui, repo, "GitHub", Act::OpenRepo, true);
+
+    let heading_y = project.bottom() + 24.0;
+    p.text(tr("支持与反馈", "Support & feedback"),
+        R::new(x + 2.0, heading_y, w - 4.0, 19.0),
+        12.0, true, t.text2, Align::Left);
+    let rows = [
+        (FeedbackIcon::Message, tr("反馈设备", "Device feedback"),
+            tr("设备未识别、电量异常或其他使用问题", "Unrecognized devices, battery issues or other problems"),
+            tr("反馈", "Feedback"), Act::DeviceFeedback),
+        (FeedbackIcon::File, tr("反馈软件问题", "Software feedback"),
+            tr("描述软件问题，附带诊断摘要", "Describe the problem and include a diagnostic summary"),
+            tr("反馈", "Feedback"), Act::SoftwareFeedback),
+        (FeedbackIcon::History, tr("我的反馈", "My feedback"),
+            tr("查看处理进度和回复，补充设备信息", "Track progress, read replies and add device details"),
+            tr("查看", "View"), Act::FeedbackHistory),
+        (FeedbackIcon::Message, tr("评价 X-Battery", "Review X-Battery"),
+            tr("你的好评，是开发者持续更新的最大动力", "Your positive review is the developer's greatest motivation to keep improving"),
+            tr("前往", "View"), Act::ReviewStore),
+    ];
+    let support = R::new(x, heading_y + 29.0, w, row_h * rows.len() as f32);
+    p.card(support, 10.0, t.card, t.border);
+    for (index, (icon, title, description, label, act)) in rows.into_iter().enumerate() {
+        let row = R::new(support.x, support.y + index as f32 * row_h, support.w, row_h);
+        if index != 0 {
+            p.hline(row.x + 1.0, row.right() - 1.0, row.y, t.border);
+        }
+        let icon_box = R::new(row.x + 18.0, row.cy() - 17.5, 35.0, 35.0);
+        p.round(icon_box, 8.0, sunken);
+        feedback_icons::draw(p, icon,
+            R::new(icon_box.cx() - 10.0, icon_box.cy() - 10.0, 20.0, 20.0), t.text2);
+        let text_x = icon_box.right() + 12.0;
+        let control = R::new(row.right() - 18.0 - 86.0, row.cy() - 18.0, 86.0, 36.0);
+        let text_w = control.x - text_x - 16.0;
+        p.text(title, R::new(text_x, row.y + 14.0, text_w, 22.0),
+            14.0, false, t.text, Align::Left);
+        p.text(description, R::new(text_x, row.y + 41.0, text_w, 19.0),
+            12.0, false, t.text2, Align::Left);
+        draw_button(p, ui, control, label, act, false);
+    }
+    let foot = R::new(x, support.bottom() + 25.0, w, 19.0);
+    p.text(tr("X-Battery · Windows 外设电量与设置", "X-Battery · Windows peripheral batteries and settings"),
+        foot, 12.0, false, t.text3, Align::Center);
+    c.y = foot.bottom();
+}
+
+/// 绘制「关闭窗口」确认模态对话框。
+pub fn draw_close_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f32) {
+    let t = p.t;
+    // 半透明遮罩蒙层
+    p.rect(R::new(0.0, 0.0, win_w, win_h), 0x7500_0000);
+
+    // 居中卡片
+    let w = if crate::i18n::english() { 500.0 } else { 420.0 };
+    let h = 240.0;
+    let r = R::new((win_w - w) / 2.0, (win_h - h) / 2.0, w, h);
+    p.card(r, 12.0, t.card, t.border);
+
+    // 标题与副标题
+    p.text(
+        crate::tr!("关闭应用"),
+        R::new(r.x + 24.0, r.y + 20.0, w - 48.0, 24.0),
+        16.0,
+        true,
+        t.text,
+        Align::Left,
+    );
+    p.text(
+        crate::tr!("请选择点击关闭按钮时的操作："),
+        R::new(r.x + 24.0, r.y + 48.0, w - 48.0, 20.0),
+        12.5,
+        false,
+        t.text2,
+        Align::Left,
+    );
+
+    // 单选项 1：最小化到系统托盘
+    let opt1 = R::new(r.x + 24.0, r.y + 78.0, w - 48.0, 32.0);
+    let sel1 = ui.close_choice == crate::ui::widget::CloseChoice::Minimize;
+    p.circle_stroke(opt1.x + 10.0, opt1.cy(), 7.0, if sel1 { t.accent } else { t.border }, 1.5);
+    if sel1 {
+        p.circle(opt1.x + 10.0, opt1.cy(), 4.0, t.accent);
+    }
+    p.text(
+        crate::tr!("最小化到系统托盘（在后台继续运行）"),
+        R::new(opt1.x + 26.0, opt1.y + 4.0, opt1.w - 26.0, 24.0),
+        13.0,
+        false,
+        t.text,
+        Align::Left,
+    );
+    ui.dialog_hot(opt1, Act::SelectCloseChoice(crate::ui::widget::CloseChoice::Minimize));
+
+    // 单选项 2：直接退出程序
+    let opt2 = R::new(r.x + 24.0, r.y + 114.0, w - 48.0, 32.0);
+    let sel2 = ui.close_choice == crate::ui::widget::CloseChoice::Quit;
+    p.circle_stroke(opt2.x + 10.0, opt2.cy(), 7.0, if sel2 { t.accent } else { t.border }, 1.5);
+    if sel2 {
+        p.circle(opt2.x + 10.0, opt2.cy(), 4.0, t.accent);
+    }
+    p.text(
+        crate::tr!("直接退出程序"),
+        R::new(opt2.x + 26.0, opt2.y + 4.0, opt2.w - 26.0, 24.0),
+        13.0,
+        false,
+        t.text,
+        Align::Left,
+    );
+    ui.dialog_hot(opt2, Act::SelectCloseChoice(crate::ui::widget::CloseChoice::Quit));
+
+    // 复选框：记住我的选择
+    let cb_r = R::new(r.x + 24.0, r.y + 154.0, w - 48.0, 24.0);
+    p.checkbox(
+        R::new(cb_r.x + 2.0, cb_r.cy() - 8.0, 16.0, 16.0),
+        ui.close_remember,
+        true,
+    );
+    p.text(
+        crate::tr!("记住我的选择，下次不再提示"),
+        R::new(cb_r.x + 26.0, cb_r.y, cb_r.w - 26.0, 24.0),
+        12.5,
+        false,
+        t.text2,
+        Align::Left,
+    );
+    ui.dialog_hot(cb_r, Act::ToggleCloseRemember);
+
+    // 底部按钮栏：确定 / 取消
+    let btn_w = 84.0;
+    let btn_h = 32.0;
+    let btn_y = r.bottom() - 44.0;
+    let confirm_r = R::new(r.right() - 24.0 - btn_w, btn_y, btn_w, btn_h);
+    let cancel_r = R::new(confirm_r.x - 12.0 - btn_w, btn_y, btn_w, btn_h);
+
+    // 取消按钮
+    p.round(cancel_r, 6.0, t.card);
+    p.round_stroke(cancel_r, 6.0, t.border, 1.0);
+    p.text(
+        crate::tr!("取消"),
+        cancel_r,
+        13.0,
+        false,
+        t.text,
+        Align::Center,
+    );
+    ui.dialog_hot(cancel_r, Act::CancelCloseDialog);
+
+    // 确定按钮
+    p.round(confirm_r, 6.0, t.accent);
+    p.text(
+        crate::tr!("确定"),
+        confirm_r,
+        13.0,
+        true,
+        0xFFFF_FFFF,
+        Align::Center,
+    );
+    ui.dialog_hot(confirm_r, Act::ConfirmCloseDialog);
+}
+
+#[cfg(test)]
+mod compact_path_tests {
+    use super::compact_path;
+
+    #[test]
+    fn shortened_paths_preserve_unicode_prefix_and_filename() {
+        let path = format!("C:\\{}\\history.jsonl", "电量历史资料".repeat(10));
+        let shortened = compact_path(&path, 36);
+        let prefix: String = path.chars().take(12).collect();
+        assert_eq!(shortened.chars().count(), 36);
+        assert!(shortened.starts_with(&prefix));
+        assert!(shortened.ends_with("\\history.jsonl"));
+        assert!(shortened.contains("..."));
+    }
+
+    #[test]
+    fn short_paths_are_unchanged_and_small_limits_do_not_panic() {
+        assert_eq!(compact_path("C:\\data", 36), "C:\\data");
+        for max_len in 0..16 {
+            assert!(compact_path("C:\\很长的历史文件保存路径\\history.jsonl", max_len).chars().count() <= max_len);
+        }
+    }
+}

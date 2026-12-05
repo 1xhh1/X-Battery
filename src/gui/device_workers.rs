@@ -168,6 +168,7 @@ fn run(backend: BackendId, group: &str, mailbox: &Mailbox, shared: &Arc<Mutex<Sh
         |command| run_cmd(command, None), || notice.notice());
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_with(backend: BackendId, group: &str, mailbox: &Mailbox, shared: &Arc<Mutex<Shared>>,
     signal: &Signal, mut read: impl FnMut(&Target, bool) -> Result<Snapshot, String>,
     mut execute: impl FnMut(&Cmd) -> CmdResult, notify: impl Fn()) {
@@ -278,9 +279,8 @@ fn publish(shared: &Arc<Mutex<Shared>>, mailbox: &Mailbox, target: &Target,
             if let Some(key) = state.devices.get(result_key).filter(|device| device.basic.as_ref()
                 .is_some_and(|snapshot| snapshot.target.same_channel(target))).map(|device| device.reading.key.clone()) {
                 let pending = discovery_key(target);
-                if !state.key_aliases.contains_key(&pending) {
-                    if state.promote_device_key(&pending, &key) { state.device_keys_dirty = true; }
-                }
+                if !state.key_aliases.contains_key(&pending)
+                    && state.promote_device_key(&pending, &key) { state.device_keys_dirty = true; }
             }
         }
         Err(_) => {

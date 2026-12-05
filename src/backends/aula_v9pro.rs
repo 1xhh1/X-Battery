@@ -136,11 +136,11 @@ fn report_proof(api: &HidApi, i: &HidInterface) -> bool {
         })
 }
 
-fn select_with<'a>(
-    interfaces: &'a [HidInterface],
+fn select_with(
+    interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
     mut proof: impl FnMut(&HidInterface) -> bool,
-) -> Vec<(&'a HidInterface, String)> {
+) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         // A second management collection cannot disappear merely because its
@@ -422,7 +422,7 @@ mod tests {
             Some(r"usb\vid_320f&pid_22ba&mi_01\one".into()),
         ] {
             assert!(select_with(
-                &[first.clone()],
+                std::slice::from_ref(&first),
                 |_| key.clone(),
                 |_| panic!("unproven parent cannot open a query")
             )

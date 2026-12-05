@@ -97,8 +97,8 @@ pub fn render(configuration: &crate::snapshot::Configuration, link_mode: &str, r
     s.push_str(&format!("light_dir={}\r\n", st.light_dir));
     s.push_str(&format!("light_random={}\r\n", st.light_random));
     s.push_str(&format!("light_speed={}\r\n", st.light_speed));
-    for i in 0..BUTTON_SLOTS {
-        s.push_str(&format!("button{}={}\r\n", i, st.buttons[i]));
+    for (i, &btn) in st.buttons.iter().enumerate() {
+        s.push_str(&format!("button{}={}\r\n", i, btn));
     }
     s.push_str(&format!("poweroff_code={}\r\n", st.sleep_mode));
     s.push_str(&format!("low_warn={}\r\n", st.low_warn));
@@ -330,13 +330,13 @@ pub fn parse(text: &str) -> Result<Backup, String> {
         map.push((key, val));
     }
 
-    let mut b = Backup::default();
-    b.keys_found = BACKUP_KEYS
+    let keys_found = BACKUP_KEYS
         .iter()
         .filter(|k| map.iter().any(|(kk, _)| kk == **k))
         .count();
 
     let mut r = Reader::new(&map);
+    let mut b = Backup { keys_found, ..Default::default() };
     b.poll_code = r.u8("poll_code");
     for i in 0..DPI_STAGES {
         let ek = format!("dpi{}_enc", i + 1);
@@ -355,9 +355,9 @@ pub fn parse(text: &str) -> Result<Backup, String> {
     b.light_dir = r.u8("light_dir");
     b.light_random = r.u8("light_random");
     b.light_speed = r.u8("light_speed");
-    for i in 0..BUTTON_SLOTS {
+    for (i, slot) in b.buttons.iter_mut().enumerate() {
         let key = format!("button{i}");
-        b.buttons[i] = r.u16(&key);
+        *slot = r.u16(&key);
     }
     b.poweroff_code = r.u8("poweroff_code");
     b.low_warn = r.u8("low_warn");

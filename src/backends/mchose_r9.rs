@@ -82,9 +82,9 @@ fn proven(api: &HidApi, i: &HidInterface) -> bool {
         .is_some_and(|d| d.input_output_byte_reports(i, REPORT, LENGTH, LENGTH))
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&'a HidInterface, String)> {
+    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         // An unresolved sibling could belong to any receiver. It cannot be
@@ -418,9 +418,9 @@ mod tests {
         let two = interface("two", "04");
         assert!(device_instance(&one).is_some() && device_instance(&two).is_some());
         let first_parent = |_: &HidInterface| Some(parent("one"));
-        assert_eq!(select_with(&[one.clone()], first_parent, |_| true).len(), 1);
-        assert!(select_with(&[one.clone()], first_parent, |_| false).is_empty());
-        assert!(select_with(&[one.clone()], |_| None, |_| panic!("unresolved topology")).is_empty());
+        assert_eq!(select_with(std::slice::from_ref(&one), first_parent, |_| true).len(), 1);
+        assert!(select_with(std::slice::from_ref(&one), first_parent, |_| false).is_empty());
+        assert!(select_with(std::slice::from_ref(&one), |_| None, |_| panic!("unresolved topology")).is_empty());
         for invalid in [r"usb\vid_3837&pid_6013&mi_00\one", r"hid\vid_3837&pid_6013\one",
             r"usb\vid_3837&pid_6011\one", r"usb\vid_3837&pid_6013\"] {
             assert!(!physical_parent_name(invalid));

@@ -77,9 +77,9 @@ fn proven(api: &HidApi, i: &HidInterface) -> bool {
         && d.feature_byte_report(i, 0, FEATURE_LENGTH))
 }
 
-fn select_with<'a>(interfaces: &'a [HidInterface],
+fn select_with(interfaces: &[HidInterface],
     mut parent: impl FnMut(&HidInterface) -> Option<String>,
-    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&'a HidInterface, String)> {
+    mut proof: impl FnMut(&HidInterface) -> bool) -> Vec<(&HidInterface, String)> {
     let mut groups: BTreeMap<String, Vec<&HidInterface>> = BTreeMap::new();
     for i in interfaces.iter().filter(|i| management(i)) {
         let Some(key) = parent(i).filter(|key| physical_parent_name(key)) else { return Vec::new(); };
@@ -324,7 +324,7 @@ mod tests {
     fn exact_receiver_reports_and_usb_parent_prevent_protocol_fallbacks() {
         let i = interface("one");
         let choose_parent = |_: &HidInterface| Some(parent("one"));
-        assert_eq!(select_with(&[i.clone()], choose_parent, |_| true).len(), 1);
+        assert_eq!(select_with(std::slice::from_ref(&i), choose_parent, |_| true).len(), 1);
         for (pid, page, usage, input, output, feature) in [
             (0x1216, 0xff05, 1, 64, 64, 0), (0x10f0, 0xff10, 1, 65, 65, 9),
             (0x1178, 0xff02, 2, 17, 17, 0), (0x1178, 0xffb1, 1, 65, 65, 9),
@@ -340,8 +340,8 @@ mod tests {
             assert!(read_with(&target(&wrong, &parent("one")), &mut fake).is_err());
             assert!(fake.sent.is_empty());
         }
-        assert!(select_with(&[i.clone()], |_| None, |_| panic!("unproven parent")).is_empty());
-        assert!(select_with(&[i.clone()], choose_parent, |_| false).is_empty());
+        assert!(select_with(std::slice::from_ref(&i), |_| None, |_| panic!("unproven parent")).is_empty());
+        assert!(select_with(std::slice::from_ref(&i), choose_parent, |_| false).is_empty());
         let mut sibling = i.clone();
         sibling.path = sibling.path.replace("mi_01", "mi_02"); sibling.input_len = 64;
         assert!(select_with(&[i.clone(), sibling], choose_parent,

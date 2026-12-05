@@ -456,8 +456,8 @@ fn lock_history() -> Option<MutexGuard> {
             win32::WAIT_OBJECT_0 => Some(MutexGuard(h)),
             // 上一个持有者崩了，内核把互斥体转交给我们 —— 这是**成功**，不是失败
             win32::WAIT_ABANDONED => Some(MutexGuard(h)),
-            // 超时（或其它意外）：关句柄走人。没拿到锁不能 ReleaseMutex。
-            win32::WAIT_TIMEOUT | _ => {
+            // 超时（含 WAIT_TIMEOUT 等其它意外）：关句柄走人。没拿到锁不能 ReleaseMutex。
+            _ => {
                 win32::CloseHandle(h);
                 None
             }

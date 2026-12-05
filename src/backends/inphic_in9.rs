@@ -259,7 +259,7 @@ mod tests {
     const RECORDED_CHARGING: &str = "0C012000030110004D3930393401002546FF6401FF01000032963238FFC767096D";
 
     fn frame(hex: &str) -> Vec<u8> {
-        hex.as_bytes().chunks_exact(2).map(|pair|
+        hex.as_bytes().as_chunks::<2>().0.iter().map(|pair|
             u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect()
     }
 
@@ -467,17 +467,17 @@ mod tests {
         let sample = Snapshot { target: original.clone(), battery: battery(&frame(RECORDED_CHARGING)),
             battery_at: Some(measured), battery_unavailable: false, connected: true,
             dpi: Dpi::default(), polling_rate: Default::default() };
-        read_with(&original, &[interface.clone()], started + ROUND_BUDGET, || started,
+        read_with(&original, std::slice::from_ref(&interface), started + ROUND_BUDGET, || started,
             |_| true, |_, _, _| Ok(sample)).unwrap();
         for seconds in [1, 3, 5, 9] {
             let now = started + Duration::from_secs(seconds);
-            let cached = read_with(&original, &[interface.clone()], now + ROUND_BUDGET, || now,
+            let cached = read_with(&original, std::slice::from_ref(&interface), now + ROUND_BUDGET, || now,
                 |_| true, |_, _, _| panic!("cooldown must not issue refresh")).unwrap();
             assert_eq!(cached.battery_at, Some(measured));
             assert_eq!(cached.battery.unwrap().charging, Some(true));
         }
         let now = started + Duration::from_secs(10);
-        assert!(read_with(&original, &[interface.clone()], now + ROUND_BUDGET, || now,
+        assert!(read_with(&original, std::slice::from_ref(&interface), now + ROUND_BUDGET, || now,
             |_| true, |_, _, _| Err("actual read failed".into())).is_err());
         let now = now + Duration::from_secs(1);
         assert!(read_with(&original, &[interface], now + ROUND_BUDGET, || now,
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(second_schedule.lock().unwrap().next_sequence(), 1);
         let mut uppercase = first.clone(); uppercase.path.make_ascii_uppercase();
         assert!(Arc::ptr_eq(&first_schedule, &schedules.for_interface(&uppercase)));
-        schedules.retain_present(&[second.clone()]);
+        schedules.retain_present(std::slice::from_ref(&second));
         assert_eq!(schedules.0.len(), 1);
         assert_eq!(schedules.for_interface(&first).lock().unwrap().next_sequence(), 1);
         let mut replaced = second.clone(); replaced.serial = "replacement".into();
@@ -510,8 +510,8 @@ mod tests {
     #[test]
     fn discovery_requires_exact_feature_collection_without_querying() {
         let good = interface("discovery");
-        assert_eq!(discover_with(&[good.clone()], |_| true).len(), 1);
-        assert!(discover_with(&[good.clone()], |_| false).is_empty());
+        assert_eq!(discover_with(std::slice::from_ref(&good), |_| true).len(), 1);
+        assert!(discover_with(std::slice::from_ref(&good), |_| false).is_empty());
         for change in 0..9 {
             let mut wrong = good.clone();
             match change {
@@ -547,7 +547,7 @@ mod tests {
             assert!(read_with(&target, &interfaces, now + ROUND_BUDGET, || now,
                 |_| panic!("stale target"), |_, _, _| panic!("stale query")).is_err());
         }
-        assert!(read_with(&target, &[original.clone()], now + ROUND_BUDGET, || now,
+        assert!(read_with(&target, std::slice::from_ref(&original), now + ROUND_BUDGET, || now,
             |_| false, |_, _, _| panic!("unproven query")).is_err());
         let lock = channel::lock(&channel::collection_group(&original));
         let _guard = lock.lock().unwrap();
@@ -566,10 +566,10 @@ mod tests {
             let deadline = transport.now + ROUND_BUDGET;
             query_with(interface, &mut Schedule::default(), &mut transport, deadline)
         };
-        assert!(read_with(&target(&first), &[first.clone()], now + ROUND_BUDGET, || now,
+        assert!(read_with(&target(&first), std::slice::from_ref(&first), now + ROUND_BUDGET, || now,
             |_| { proofs.set(proofs.get() + 1); proofs.get() == 1 }, query_sample).is_err());
         assert_eq!(proofs.get(), 2);
-        assert!(read_with(&target(&second), &[second.clone()], now + ROUND_BUDGET, || now,
+        assert!(read_with(&target(&second), std::slice::from_ref(&second), now + ROUND_BUDGET, || now,
             |_| true, query_sample).is_ok());
         assert!(read_with(&target(&first), &[first], now + ROUND_BUDGET, || now,
             |_| true, |_, _, _| panic!("failed round backoff")).is_err());

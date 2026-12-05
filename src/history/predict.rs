@@ -354,6 +354,26 @@ pub(super) fn phase_start(rows: &[HistoryRow], charging: bool) -> usize {
     start
 }
 
+/// 「方向也一致」那一段在 `rows` 里的起始下标（终点恒为 `rows.len()`）。
+///
+/// 放电样本往回看应单调不降，充电样本相反；碰到第一次反向就截断。
+/// 同样是连续尾段，返回下标即可。
+pub(super) fn direction_start(rows: &[HistoryRow], charging: bool) -> usize {
+    let mut start = rows.len();
+    let mut prev: Option<u8> = None;
+    for r in rows.iter().rev() {
+        if let Some(p) = prev {
+            let ok = if charging { r.level <= p } else { r.level >= p };
+            if !ok {
+                break;
+            }
+        }
+        start -= 1;
+        prev = Some(r.level);
+    }
+    start
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,24 +423,4 @@ mod tests {
         let short = [row(0, 90, false), row(60, 89, false), row(120, 88, false)];
         assert!(!predict_device(&short, short[2]).known);
     }
-}
-
-/// 「方向也一致」那一段在 `rows` 里的起始下标（终点恒为 `rows.len()`）。
-///
-/// 放电样本往回看应单调不降，充电样本相反；碰到第一次反向就截断。
-/// 同样是连续尾段，返回下标即可。
-pub(super) fn direction_start(rows: &[HistoryRow], charging: bool) -> usize {
-    let mut start = rows.len();
-    let mut prev: Option<u8> = None;
-    for r in rows.iter().rev() {
-        if let Some(p) = prev {
-            let ok = if charging { r.level <= p } else { r.level >= p };
-            if !ok {
-                break;
-            }
-        }
-        start -= 1;
-        prev = Some(r.level);
-    }
-    start
 }

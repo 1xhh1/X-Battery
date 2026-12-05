@@ -755,7 +755,7 @@ mod tests {
         let entry = pending(&mut history, draft());
         save_history(&path, &history).unwrap();
         let folder = register(&path, || export::save(&entry.draft, "1.4.12", None, None, &scratch.0)).unwrap();
-        delete_local_at(&path, &[entry.request_id], &[root.clone()]).unwrap();
+        delete_local_at(&path, &[entry.request_id], std::slice::from_ref(&root)).unwrap();
         assert!(!folder.exists());
         assert_eq!(fs::read_dir(root).unwrap().count(), 520);
     }
