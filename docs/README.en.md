@@ -51,13 +51,10 @@ Rapoo VT and MT models, VGN mice and keyboards, and different AULA keyboard gene
 
 Further details: [Multi-brand compatibility](COMPATIBILITY.en.md) · [ASUS / ROG catalogue](ROG_MODELS.en.md) · [Rapoo nRF54L catalogue (Chinese)](RAPOO_MODELS.md) · [Protocol research](PROTOCOLS.en.md)
 
-## Latest release: 1.5.1
+## Latest release: 1.5.2
 
-- Add battery integrations for Pulsar X2 V2, Inphic ZHEN / IN9, DELUX M900 Pro, MCHOSE A5 V2 Ultra and AULA L9 Ultra.
-- Add HECATE G5M Pro and D3FB receivers, AULA G9 and Razer Kraken V4 headsets, and the MOJHON GALE2 controller.
-- Improve charging placeholders, echo rejection, query throttling, multi-device isolation and stale-reading expiry.
-- Fix background autostart and window activation on repeated launches.
-- New integrations pass protocol and synthetic regression tests but still require validation on the corresponding hardware; see the compatibility notes for capabilities and limits.
+- Fix an issue where connected Bluetooth devices (such as headsets) with unchanged OS-cached battery readings were incorrectly marked stale and hidden after 2 minutes.
+- Sync supported brand tables, refactor UI/state modules with zero Clippy warnings; see the [full changelog](../CHANGELOG.md) for earlier releases.
 
 Portable users can exit the app and replace the executable. This README describes the current GitHub release; Microsoft Store updates become available after Store review. See the [full changelog](../CHANGELOG.md).
 

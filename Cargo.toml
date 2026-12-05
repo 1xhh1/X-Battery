@@ -1,6 +1,6 @@
 [package]
 name = "x-battery"
-version = "1.5.1"
+version = "1.5.2"
 edition = "2021"
 default-run = "x-battery"
 description = "Peripheral battery monitor and ROG mouse settings utility for Windows"

@@ -53,13 +53,10 @@ X-Battery 原名 R Battery，源码已完成更名；已发布安装包仍可能
 
 完整资料：[多品牌兼容性](docs/COMPATIBILITY.md) · [ASUS / ROG 型号目录](docs/ROG_MODELS.md) · [雷柏 nRF54L 型号表](docs/RAPOO_MODELS.md) · [协议研究](docs/PROTOCOLS.md)
 
-## 最新版本：1.5.1
+## 最新版本：1.5.2
 
-- 新增 Pulsar X2 V2、英菲克 ZHEN／IN9、多彩 M900 Pro、迈从 A5 V2 Ultra、狼蛛 L9 Ultra 电量适配。
-- 新增 HECATE G5M Pro 与 D3FB 接收器、狼蛛 G9 与雷蛇 Kraken V4 耳机、墨将烈风 2 手柄电量适配。
-- 完善充电占位值、请求回显、查询限频、多设备隔离和旧电量过期处理。
-- 修复开机自启动弹出主窗口及重复启动时的窗口激活行为。
-- 新适配已通过协议与合成回归测试，仍需对应硬件实机验收；能力与限制详见兼容性说明。
+- 修复蓝牙设备（如蓝牙耳机）在正常连接且电量长时间未变化时，2 分钟后电量显示被误判过期并隐藏的问题。
+- 同步最新支持品牌文档与界面模块重构，完整历史变更见 [更新日志](CHANGELOG.md)。
 
 绿色版用户可退出程序后替换可执行文件。README 对应当前 GitHub 版本；Microsoft Store 更新需完成商店审核后提供。完整内容见[更新日志](CHANGELOG.md)。
 

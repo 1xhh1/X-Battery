@@ -3354,6 +3354,59 @@ use super::store_updates::StorePreparation;
         reading.connected = false;
         assert_eq!(low_battery_reading(&reading, &mut armed), None);
     }
+
+    #[test]
+    fn bluetooth_unchanged_pnp_battery_remains_displayed_past_sample_lifetime() {
+        let mut shared = Shared::new(Settings::default());
+        let start = std::time::Instant::now();
+        let lifetime = BackendId::Bluetooth.sample_lifetime();
+        let mut bt = snapshot(BackendId::Bluetooth, "bt:aa:bb:cc:dd:ee:ff", 90);
+        bt.battery_at = Some(start);
+        merge_additional_at(&mut shared, BackendId::Bluetooth, vec![bt.clone()].into(), start);
+        assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Live);
+        assert_eq!(shared.readings[0].display_percent().map(|p| p.value), Some(90));
+
+        // 模拟蓝牙耳机电量长时间停留在 90%，Bluetooth 后台每 30 秒轮询保持 unchanged battery_at = start。
+        for step in [30, 60, 90] {
+            merge_additional_at(
+                &mut shared,
+                BackendId::Bluetooth,
+                vec![bt.clone()].into(),
+                start + Duration::from_secs(step),
+            );
+        }
+        shared.expire_readings_at(start + lifetime);
+        assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Cached);
+        assert_eq!(shared.readings[0].display_percent().map(|p| p.value), Some(90));
+
+        // 超过 120 秒后继续轮询确认在线，依然保持 Cached 并正常显示 90%。
+        let t300 = start + Duration::from_secs(300);
+        merge_additional_at(&mut shared, BackendId::Bluetooth, vec![bt.clone()].into(), t300);
+        shared.expire_readings_at(t300 + Duration::from_secs(30));
+        assert!(shared.readings[0].connected);
+        assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Cached);
+        assert_eq!(shared.readings[0].display_percent().map(|p| p.value), Some(90));
+
+        // 一旦电量下降并出现新采样时间，立即恢复为 Live。
+        let t360 = start + Duration::from_secs(360);
+        let mut changed = bt.clone();
+        changed.battery.as_mut().unwrap().percent = Some(80);
+        changed.battery_at = Some(t360);
+        merge_additional_at(&mut shared, BackendId::Bluetooth, vec![changed].into(), t360);
+        assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Live);
+        assert_eq!(shared.readings[0].display_percent().map(|p| p.value), Some(80));
+
+        // 蓝牙连接断开（不在 present_channels 内）时立即标记未连接并隐藏百分比。
+        let empty = crate::backends::Poll {
+            snapshots: Vec::new(),
+            present_channels: Some(Default::default()),
+            ..Default::default()
+        };
+        merge_additional_at(&mut shared, BackendId::Bluetooth, empty, t360 + Duration::from_secs(10));
+        assert!(!shared.readings[0].connected);
+        assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Stale);
+        assert_eq!(shared.readings[0].display_percent(), None);
+    }
 }
 
 mod tray_click_tests {

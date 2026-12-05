@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 pub struct Status {
     pub battery: Option<Battery>,
     pub measured_at: Option<Instant>,
+    /// 最近一次在已连接状态下由系统缓存确认电量的时刻（如 Windows 蓝牙 PnP 电量属性）。
+    pub confirmed_at: Option<Instant>,
     pub queried_at: Option<Instant>,
     pub connection_known: bool,
     pub connected: bool,
@@ -13,15 +15,58 @@ pub struct Status {
 }
 
 impl Status {
+    fn valid_battery(battery: Option<&Battery>) -> Option<&Battery> {
+        battery.filter(|battery| {
+            battery.percent.is_none_or(|percent| percent <= 100)
+                && battery.estimated_percent.is_none_or(|percent| percent <= 100)
+                && (battery.percent.is_some()
+                    || battery.level.is_some()
+                    || battery.estimated_percent.is_some()
+                    || battery.charging.is_some()
+                    || battery.voltage_mv.is_some())
+        })
+    }
+
+    fn has_active_confirmation(&self, now: Instant, lifetime: Duration) -> bool {
+        self.connected
+            && self.battery.is_some()
+            && self
+                .confirmed_at
+                .is_some_and(|confirmed| now.saturating_duration_since(confirmed) < lifetime)
+    }
+
     pub fn clear_battery(&mut self) {
         self.battery = None;
         self.measured_at = None;
+        self.confirmed_at = None;
         self.quality = ReadingQuality::Unknown;
     }
 
+    /// 当系统明确确认蓝牙设备仍在线且系统缓存电量有效时，保留可见的缓存电量状态。
+    pub fn confirm_cached(&mut self, now: Instant, battery: Option<&Battery>) {
+        if self.connected && Self::valid_battery(battery).is_some() && self.battery.is_some() {
+            self.confirmed_at = Some(now);
+            if self.quality == ReadingQuality::Stale {
+                self.quality = ReadingQuality::Cached;
+            }
+        }
+    }
+
     pub fn expire(&mut self, now: Instant, lifetime: Duration) -> bool {
-        if self.measured_at.is_some_and(|measured| now.saturating_duration_since(measured) >= lifetime)
-            && self.quality != ReadingQuality::Stale {
+        let expired = self
+            .measured_at
+            .is_some_and(|measured| now.saturating_duration_since(measured) >= lifetime);
+        if !expired {
+            return false;
+        }
+        if self.has_active_confirmation(now, lifetime) {
+            if self.quality == ReadingQuality::Live {
+                self.quality = ReadingQuality::Cached;
+                return true;
+            }
+            return false;
+        }
+        if self.quality != ReadingQuality::Stale {
             self.quality = ReadingQuality::Stale;
             return true;
         }
@@ -39,13 +84,11 @@ impl Status {
         self.connection_known = connected.is_some();
         if let Some(connected) = connected {
             self.connected = connected;
+            if !connected {
+                self.confirmed_at = None;
+            }
         }
-        let valid = battery.filter(|battery| {
-            battery.percent.is_none_or(|percent| percent <= 100)
-                && battery.estimated_percent.is_none_or(|percent| percent <= 100)
-                && (battery.percent.is_some() || battery.level.is_some()
-                    || battery.estimated_percent.is_some() || battery.charging.is_some() || battery.voltage_mv.is_some())
-        });
+        let valid = Self::valid_battery(battery);
         if connected == Some(true) {
             if let Some(battery) = valid {
                 // A fresh charge-only report replaces the whole sample. Its
@@ -55,6 +98,7 @@ impl Status {
                     let measured = measured.unwrap_or(now).min(now);
                     if self.measured_at.is_none_or(|previous| measured > previous) {
                         self.measured_at = Some(measured);
+                        self.confirmed_at = None;
                         self.battery = Some(battery.clone());
                     }
                     // 持续监听器重复发布仍然新鲜的同一采样，不延长测量时间，也不切成“上次电量”。
@@ -67,6 +111,7 @@ impl Status {
         }
         self.quality = match self.measured_at {
             Some(measured) if self.connected && now.saturating_duration_since(measured) < lifetime => ReadingQuality::Cached,
+            Some(_) if self.has_active_confirmation(now, lifetime) => ReadingQuality::Cached,
             Some(_) => ReadingQuality::Stale,
             None => ReadingQuality::Unknown,
         };
@@ -167,5 +212,63 @@ mod tests {
             assert_eq!(state.quality, ReadingQuality::Live);
             assert_eq!(state.battery.as_ref().unwrap().percent, Some(48));
         }
+    }
+
+    #[test]
+    fn confirmed_os_cache_stays_visible_while_connected_and_expires_on_disconnect_or_silence() {
+        let now = Instant::now();
+        let lifetime = Duration::from_secs(120);
+        let sample = battery(90);
+        let mut state = Status::default();
+
+        state.observe_sample(Some(true), Some(&sample), Some(now), now, lifetime);
+        state.confirm_cached(now, Some(&sample));
+        assert_eq!(state.quality, ReadingQuality::Live);
+        assert_eq!(state.battery.as_ref().and_then(|b| b.percent), Some(90));
+
+        // 超过样本寿命前仍为 Live，确认时刻随轮询推进。
+        let t90 = now + Duration::from_secs(90);
+        state.observe_sample(Some(true), Some(&sample), Some(now), t90, lifetime);
+        state.confirm_cached(t90, Some(&sample));
+        assert_eq!(state.quality, ReadingQuality::Live);
+
+        // 到达样本寿命边界时即使后台轮询尚未回包，也仅过渡为 Cached 而不丢失电量显示。
+        let t120 = now + lifetime;
+        assert!(state.expire(t120, lifetime));
+        assert_eq!(state.quality, ReadingQuality::Cached);
+        assert_eq!(state.measured_at, Some(now));
+
+        // 持续轮询确认设备在线与缓存电量有效时，长期保持 Cached。
+        let t300 = now + Duration::from_secs(300);
+        state.observe_sample(None, None, None, t300, lifetime);
+        state.observe_sample(Some(true), Some(&sample), Some(now), t300, lifetime);
+        state.confirm_cached(t300, Some(&sample));
+        assert_eq!(state.quality, ReadingQuality::Cached);
+        assert!(!state.expire(t300 + Duration::from_secs(30), lifetime));
+        assert_eq!(state.battery.as_ref().and_then(|b| b.percent), Some(90));
+
+        // 一旦电量真正变化并带来更新的采样时刻，立刻恢复为 Live。
+        let t360 = now + Duration::from_secs(360);
+        let drop = battery(89);
+        state.observe_sample(Some(true), Some(&drop), Some(t360), t360, lifetime);
+        state.confirm_cached(t360, Some(&drop));
+        assert_eq!(state.quality, ReadingQuality::Live);
+        assert_eq!(state.battery.as_ref().and_then(|b| b.percent), Some(89));
+
+        // 断开连接时立刻清理确认状态并标为过期。
+        state.observe(Some(false), None, t360 + Duration::from_secs(5), lifetime);
+        assert!(!state.connected);
+        assert_eq!(state.quality, ReadingQuality::Stale);
+        assert!(state.confirmed_at.is_none());
+
+        // 若已确认的在线状态后续完全失联超时，也会在 confirmation 寿命到期后转为 Stale。
+        let mut silent = Status::default();
+        silent.observe_sample(Some(true), Some(&sample), Some(now), now, lifetime);
+        silent.confirm_cached(now, Some(&sample));
+        let t150 = now + Duration::from_secs(150);
+        silent.observe_sample(Some(true), Some(&sample), Some(now), t150, lifetime);
+        silent.confirm_cached(t150, Some(&sample));
+        assert!(silent.expire(t150 + lifetime, lifetime));
+        assert_eq!(silent.quality, ReadingQuality::Stale);
     }
 }

@@ -831,6 +831,9 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
         let mut status = previous.and_then(|device| device.basic_status.clone()).unwrap_or_default();
         status.observe_sample(Some(snapshot.connected), snapshot.battery.as_ref(), snapshot.battery_at,
             now, backend.sample_lifetime());
+        if backend == crate::backends::BackendId::Bluetooth && snapshot.connected {
+            status.confirm_cached(now, snapshot.battery.as_ref());
+        }
         if snapshot.battery_unavailable { status.clear_battery(); }
         if snapshot.dpi.current.is_none() && !(battery_only && snapshot.dpi.profile.is_some()) {
             if let Some(previous) = previous.and_then(|device| device.basic.as_ref()) {
@@ -953,8 +956,10 @@ impl Shared {
                 if status.expire(now, basic.target.backend.sample_lifetime()) {
                     device.reading.quality = status.quality;
                     basic.disable_writes();
-                    record_reading_diagnostic(crate::diagnostics::readings::Surface::Expired,
-                        &device.reading, Some(device), &self.cfg, true, now);
+                    if status.quality == crate::device::ReadingQuality::Stale {
+                        record_reading_diagnostic(crate::diagnostics::readings::Surface::Expired,
+                            &device.reading, Some(device), &self.cfg, true, now);
+                    }
                     changed = true;
                 }
             } else if device.basic.is_none()
