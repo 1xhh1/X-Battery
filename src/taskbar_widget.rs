@@ -231,6 +231,7 @@ pub struct TaskbarWidget {
     taskbar: Cell<Handle>,
     enabled: Cell<bool>,
     light: Cell<bool>,
+    position: Cell<crate::settings::TaskbarPosition>,
     content: RefCell<Option<StripContent>>,
     layout: RefCell<Option<(StripContent, bool, u32, render::Layout)>>,
     rendered: Cell<Option<(usize, i32)>>,
@@ -339,6 +340,7 @@ impl TaskbarWidget {
             taskbar: Cell::new(ptr::null_mut()),
             enabled: Cell::new(false),
             light: Cell::new(false),
+            position: Cell::new(crate::settings::TaskbarPosition::Right),
             content: RefCell::new(None),
             layout: RefCell::new(None),
             rendered: Cell::new(None),
@@ -371,9 +373,16 @@ impl TaskbarWidget {
         }
     }
 
-    pub fn sync(&self, enabled: bool, content: Option<StripContent>, light: bool) {
+    pub fn sync(
+        &self,
+        enabled: bool,
+        content: Option<StripContent>,
+        light: bool,
+        position: crate::settings::TaskbarPosition,
+    ) {
         self.enabled.set(enabled);
         self.light.set(light);
+        self.position.set(position);
         *self.content.borrow_mut() = content;
         if !enabled {
             self.destroy();
@@ -572,8 +581,8 @@ impl TaskbarWidget {
             self.rendered.set(None);
         }
         let measured = &layout.as_ref().unwrap().3;
-        let available_width =
-            (tray_rect.left - bar.left - (scale * 2.0).round() as i32).max(0);
+        let position = self.position.get();
+        let available_width = strip_available_width(bar, tray_rect, scale, position);
         let visible = measured.visible_count(available_width);
         if visible == 0 {
             self.request_hide(hwnd, was_visible);
@@ -602,7 +611,7 @@ impl TaskbarWidget {
             }
             size
         };
-        let x = tray_rect.left - width - (scale * 2.0).round() as i32;
+        let x = strip_origin_x(bar, tray_rect, width, scale, position);
         let y = bar.top + (bar.bottom - bar.top - height) / 2;
         let current_pos = (x, y);
         let desired = Rect::new(x, y, x + width, y + height);
@@ -780,6 +789,37 @@ fn horizontal_taskbar_exposed(bar: Rect, tray: Rect, monitor: Rect) -> bool {
         && bar.top >= monitor.top && bar.bottom <= monitor.bottom + 8
 }
 
+fn strip_available_width(
+    bar: Rect,
+    tray: Rect,
+    scale: f32,
+    position: crate::settings::TaskbarPosition,
+) -> i32 {
+    let margin = (scale * 2.0).round() as i32;
+    let left_margin = (scale * 10.0).round() as i32;
+    match position {
+        crate::settings::TaskbarPosition::Right => (tray.left - bar.left - margin).max(0),
+        crate::settings::TaskbarPosition::Left => {
+            (tray.left - bar.left - left_margin - margin).max(0)
+        }
+    }
+}
+
+fn strip_origin_x(
+    bar: Rect,
+    tray: Rect,
+    width: i32,
+    scale: f32,
+    position: crate::settings::TaskbarPosition,
+) -> i32 {
+    let margin = (scale * 2.0).round() as i32;
+    let left_margin = (scale * 10.0).round() as i32;
+    match position {
+        crate::settings::TaskbarPosition::Right => tray.left - width - margin,
+        crate::settings::TaskbarPosition::Left => bar.left + left_margin,
+    }
+}
+
 fn horizontal_taskbar_supported(bar: Rect, tray: Rect) -> bool {
     bar.right > bar.left && bar.bottom > bar.top
         && bar.bottom - bar.top <= bar.right - bar.left
@@ -823,6 +863,22 @@ mod tests {
         gesture.double_click(10);
         assert!(gesture.take_suppressed_release(10));
         assert!(!gesture.take_suppressed_release(10));
+    }
+
+    #[test]
+    fn strip_layout_positions_left_and_right_within_horizontal_taskbar() {
+        let bar = Rect::new(0, 1032, 1920, 1080);
+        let tray = Rect::new(1680, 1032, 1920, 1080);
+        let right_avail = strip_available_width(bar, tray, 1.0, crate::settings::TaskbarPosition::Right);
+        let right_x = strip_origin_x(bar, tray, 120, 1.0, crate::settings::TaskbarPosition::Right);
+        assert_eq!(right_avail, 1678);
+        assert_eq!(right_x, 1558);
+
+        let left_avail = strip_available_width(bar, tray, 1.0, crate::settings::TaskbarPosition::Left);
+        let left_x = strip_origin_x(bar, tray, 120, 1.0, crate::settings::TaskbarPosition::Left);
+        assert_eq!(left_avail, 1668);
+        assert_eq!(left_x, 10);
+        assert!(left_x + 120 <= tray.left);
     }
 
     #[test]

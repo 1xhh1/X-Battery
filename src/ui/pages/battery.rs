@@ -2,45 +2,6 @@ use super::*;
 
 // ───────────────────────── 电量页 ─────────────────────────
 
-fn draw_device_micro_icon(
-    painter: &mut Painter,
-    kind: crate::tray_prefs::TrayKind,
-    left: f32,
-    top: f32,
-    color: u32,
-) {
-    match kind {
-        crate::tray_prefs::TrayKind::Mouse => {
-            painter.round_stroke(R::new(left, top, 10.0, 14.0), 4.5, color, 1.2);
-            painter.line(left + 5.0, top + 2.5, left + 5.0, top + 5.5, color, 1.2);
-        }
-        crate::tray_prefs::TrayKind::Keyboard => {
-            painter.round_stroke(R::new(left - 2.0, top + 2.0, 15.0, 10.0), 2.0, color, 1.2);
-            painter.line(left, top + 6.5, left + 11.0, top + 6.5, color, 1.0);
-            painter.line(left + 3.5, top + 3.0, left + 3.5, top + 6.5, color, 1.0);
-            painter.line(left + 7.5, top + 3.0, left + 7.5, top + 6.5, color, 1.0);
-        }
-        crate::tray_prefs::TrayKind::Headset => {
-            painter.polyline(
-                &[(left, top + 7.0), (left + 2.0, top + 1.5), (left + 8.0, top + 1.5), (left + 10.0, top + 7.0)],
-                color,
-                1.2,
-            );
-            painter.round(R::new(left - 2.0, top + 6.0, 3.5, 6.0), 1.5, color);
-            painter.round(R::new(left + 8.5, top + 6.0, 3.5, 6.0), 1.5, color);
-        }
-        crate::tray_prefs::TrayKind::Gamepad => {
-            painter.round_stroke(R::new(left - 2.0, top + 2.0, 14.0, 9.0), 3.0, color, 1.2);
-            painter.circle(left + 2.0, top + 6.5, 1.5, color);
-            painter.circle(left + 8.0, top + 6.5, 1.5, color);
-        }
-        _ => {
-            painter.round_stroke(R::new(left, top + 1.0, 11.0, 11.0), 2.5, color, 1.2);
-            painter.circle(left + 5.5, top + 6.5, 1.8, color);
-        }
-    }
-}
-
 fn home_device_labels(reading: &crate::device::DeviceReading) -> (&'static str, &'static str) {
     if reading.is_discovering() {
         return (crate::ui::feedback::text("已发现", "Discovered"),
@@ -149,10 +110,16 @@ fn home_device_card(
         t.text2
     };
     let first_line_y = r.y + 18.0;
-    draw_device_micro_icon(p, kind, info_x, first_line_y, icon_color);
+    crate::ui::panel_icons::draw(
+        p,
+        crate::ui::panel_icons::Icon::Device(kind),
+        R::new(info_x - 2.0, first_line_y - 2.0, 16.0, 16.0),
+        icon_color,
+        0.0,
+    );
     p.text(
         kind_label,
-        R::new(info_x + 16.0, first_line_y - 2.0, 36.0, 18.0),
+        R::new(info_x + 17.0, first_line_y - 2.0, 36.0, 18.0),
         11.5,
         false,
         if connected { t.text2 } else { t.text3 },

@@ -1349,7 +1349,7 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize)
             if let Some(c) = ctx_of(hwnd) {
                 if c.ui.borrow().show_update_dialog && !c.ui.borrow().show_close_dialog {
                     if wp == VK_ESCAPE || wp == VK_RETURN {
-                        c.acts.borrow_mut().push(if wp == VK_ESCAPE { Act::DismissUpdate } else { Act::UpdateNow });
+                        c.acts.borrow_mut().push(if wp == VK_ESCAPE { Act::CloseUpdateDialog } else { Act::UpdateNow });
                         (c.damage)();
                     }
                     return 0;
@@ -1517,6 +1517,7 @@ mod animation_tests {
                     store: crate::store::View {
                         phase: crate::store::Phase::Unsupported, available: false,
                         home_visible: false, failure: None, last_checked_day: None,
+                        progress: None,
                     },
                 };
                 draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)
@@ -1787,6 +1788,7 @@ mod animation_tests {
                 store: crate::store::View {
                     phase: crate::store::Phase::Unsupported, available: false,
                     home_visible: false, failure: None, last_checked_day: None,
+                    progress: None,
                 },
             };
             draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)

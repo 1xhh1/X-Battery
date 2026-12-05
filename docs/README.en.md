@@ -51,10 +51,10 @@ Rapoo VT and MT models, VGN mice and keyboards, and different AULA keyboard gene
 
 Further details: [Multi-brand compatibility](COMPATIBILITY.en.md) · [ASUS / ROG catalogue](ROG_MODELS.en.md) · [Rapoo nRF54L catalogue (Chinese)](RAPOO_MODELS.md) · [Protocol research](PROTOCOLS.en.md)
 
-## Latest release: 1.5.2
+## Latest release: 1.5.3
 
-- Fix an issue where connected Bluetooth devices (such as headsets) with unchanged OS-cached battery readings were incorrectly marked stale and hidden after 2 minutes.
-- Sync supported brand tables, refactor UI/state modules with zero Clippy warnings; see the [full changelog](../CHANGELOG.md) for earlier releases.
+- Add a live Microsoft Store download/install progress bar; clicking "Later" or pressing `Esc` in the update dialog now closes only the dialog while keeping the home banner visible.
+- Unify in-app device icons with the Windows Fluent taskbar glyphs (keeping the muted gray tone in-app), and add a Left / Right taskbar strip position option (defaults to Right) when taskbar display is enabled.
 
 Portable users can exit the app and replace the executable. This README describes the current GitHub release; Microsoft Store updates become available after Store review. See the [full changelog](../CHANGELOG.md).
 

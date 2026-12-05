@@ -2,10 +2,10 @@ use super::feedback::text;
 use super::gfx::{Align, Painter, R};
 use super::pages::button;
 use super::widget::{Act, Ui};
-use crate::store::{Failure, Phase, View};
+use crate::store::{Failure, InstallProgress, InstallStage, Phase, View};
 
-fn title(phase: Phase) -> &'static str {
-    match phase {
+fn title(view: &View) -> &'static str {
+    match view.phase {
         Phase::Unsupported => text("微软商店更新", "Microsoft Store updates"),
         Phase::Idle => text("尚未检查更新", "Not checked yet"),
         Phase::Checking => text("正在检查微软商店更新…", "Checking Microsoft Store…"),
@@ -19,14 +19,39 @@ fn title(phase: Phase) -> &'static str {
         ),
         Phase::CheckFailed => text("暂时无法检查更新", "Unable to check for updates"),
         Phase::AwaitingPreparation | Phase::Preparing => text("正在准备更新…", "Preparing update…"),
-        Phase::Installing => text(
-            "正在下载并安装更新…",
-            "Downloading and installing update…",
-        ),
+        Phase::Installing => match view.progress.map(|p| p.stage) {
+            Some(InstallStage::Downloading) => text("正在下载更新…", "Downloading update…"),
+            Some(InstallStage::Deploying) => text("正在安装更新…", "Installing update…"),
+            _ => text(
+                "正在下载并安装更新…",
+                "Downloading and installing update…",
+            ),
+        },
         Phase::Installed | Phase::Restarting => text("正在重启…", "Restarting…"),
         Phase::RestartFailed => text("更新已安装，重启失败", "Update installed; restart failed"),
         Phase::Canceled => text("本次更新操作已取消", "Update operation canceled"),
         Phase::UpdateFailed => text("本次更新未完成", "Update did not complete"),
+    }
+}
+
+fn progress_bar(view: &View) -> Option<(f32, String)> {
+    match view.phase {
+        Phase::AwaitingPreparation | Phase::Preparing => {
+            Some((0.12, text("准备中", "Preparing").into()))
+        }
+        Phase::Installing => match view.progress {
+            Some(InstallProgress {
+                stage: InstallStage::Downloading,
+                percent,
+            }) => Some(((f32::from(percent) / 100.0).clamp(0.03, 1.0), format!("{percent}%"))),
+            Some(InstallProgress {
+                stage: InstallStage::Deploying,
+                ..
+            }) => Some((1.0, text("安装中", "Installing").into())),
+            _ => Some((0.06, text("等待下载", "Queued").into())),
+        },
+        Phase::Installed | Phase::Restarting => Some((1.0, "100%".into())),
+        _ => None,
     }
 }
 
@@ -37,7 +62,14 @@ fn description(view: &View) -> String {
         Phase::Checking | Phase::Current => "",
         Phase::Available => text("更新完成后自动重启。", "Restarts automatically after updating."),
         Phase::CheckFailed | Phase::UpdateFailed | Phase::RestartFailed => text("请稍后重试。", "Try again later."),
-        Phase::AwaitingPreparation | Phase::Preparing | Phase::Installing | Phase::Installed | Phase::Restarting | Phase::Canceled => "",
+        Phase::AwaitingPreparation | Phase::Preparing => text("正在保存设置并准备安全更新。", "Saving settings and preparing to update."),
+        Phase::Installing => match view.progress.map(|p| p.stage) {
+            Some(InstallStage::Downloading) => text("下载完成后将自动安装并重启。", "Installs and restarts automatically when download finishes."),
+            Some(InstallStage::Deploying) => text("下载已完成，正在部署并准备重启。", "Download complete; deploying and preparing to restart."),
+            _ => text("正在等待微软商店开始下载…", "Waiting for Microsoft Store download…"),
+        },
+        Phase::Installed | Phase::Restarting => text("更新已安装完成，正在重启应用。", "Update installed; restarting app."),
+        Phase::Canceled => "",
     };
     let detail = match view.failure {
         Some(Failure::Windows(code)) => format!(" (0x{:08X})", code as u32),
@@ -114,6 +146,13 @@ fn actions(view: &View, home: bool) -> Vec<(&'static str, Act, bool)> {
     actions
 }
 
+fn dialog_actions() -> [(&'static str, Act, bool); 2] {
+    [
+        (text("稍后", "Later"), Act::CloseUpdateDialog, false),
+        (text("立即更新", "Update now"), Act::UpdateNow, true),
+    ]
+}
+
 pub fn dialog(painter: &mut Painter, ui: &mut Ui, width: f32, height: f32) {
     let theme = painter.t;
     painter.rect(R::new(0.0, 0.0, width, height), 0x7500_0000);
@@ -128,10 +167,8 @@ pub fn dialog(painter: &mut Painter, ui: &mut Ui, width: f32, height: f32) {
         13.0, theme.text2);
     let update = R::new(area.right() - 140.0, area.bottom() - 58.0, 116.0, 34.0);
     let later = R::new(update.x - 100.0, update.y, 88.0, update.h);
-    for (rect, label, action, primary) in [
-        (later, text("稍后", "Later"), Act::DismissUpdate, false),
-        (update, text("立即更新", "Update now"), Act::UpdateNow, true),
-    ] {
+    let [later_act, update_act] = dialog_actions();
+    for (rect, (label, action, primary)) in [(later, later_act), (update, update_act)] {
         painter.round(rect, 6.0, if primary { theme.accent } else { theme.card });
         if !primary { painter.round_stroke(rect, 6.0, theme.border, 1.0); }
         painter.text(label, rect, 13.0, primary,
@@ -147,10 +184,16 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
     let theme = painter.t;
     let controls = actions(view, home);
     let description = description(view);
+    let progress = progress_bar(view);
     let text_width = (area.w - 36.0).max(100.0);
+    let progress_y = area.y + if description.is_empty() { 50.0 } else { 78.0 };
     let mut control_rects = Vec::new();
     let mut control_x = area.x + 18.0;
-    let mut control_y = area.y + if description.is_empty() { 55.0 } else { 111.0 };
+    let mut control_y = if progress.is_some() {
+        progress_y + 28.0
+    } else {
+        area.y + if description.is_empty() { 55.0 } else { 111.0 }
+    };
     for (label, action, primary) in controls {
         let width = (painter.measure(label, 12.5, primary).0 + 28.0)
             .max(72.0)
@@ -164,7 +207,13 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
         control_x += width + 10.0;
     }
     let height = if control_rects.is_empty() {
-        if description.is_empty() { 56.0 } else { 112.0 }
+        if progress.is_some() {
+            progress_y - area.y + 34.0
+        } else if description.is_empty() {
+            56.0
+        } else {
+            112.0
+        }
     } else {
         control_y - area.y + 52.0
     };
@@ -176,7 +225,7 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
         if home { theme.accent } else { theme.border },
     );
     painter.text(
-        title(view.phase),
+        title(view),
         R::new(card.x + 18.0, card.y + 14.0, text_width, 25.0),
         14.0,
         true,
@@ -189,10 +238,27 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
     );
     painter.text_wrap(
         &description,
-        R::new(card.x + 18.0, card.y + 43.0, text_width, 56.0),
+        R::new(card.x + 18.0, card.y + 43.0, text_width, if progress.is_some() { 30.0 } else { 56.0 }),
         12.0,
         theme.text2,
     );
+    if let Some((ratio, label)) = progress {
+        let label_w = (painter.measure(&label, 12.0, true).0 + 8.0).clamp(48.0, 96.0);
+        let track_w = (text_width - label_w - 12.0).max(60.0);
+        let track = R::new(card.x + 18.0, progress_y + 5.0, track_w, 8.0);
+        painter.round(track, 4.0, theme.bg_sunken);
+        painter.round_stroke(track, 4.0, theme.border, 1.0);
+        let fill_w = (track.w * ratio.clamp(0.0, 1.0)).max(8.0).min(track.w);
+        painter.round(R::new(track.x, track.y, fill_w, track.h), 4.0, theme.accent);
+        painter.text(
+            &label,
+            R::new(track.right() + 12.0, progress_y, label_w, 18.0),
+            12.0,
+            true,
+            theme.accent,
+            Align::Right,
+        );
+    }
     for (rect, label, action, primary) in control_rects {
         button(painter, ui, rect, label, primary, action);
     }
@@ -230,6 +296,7 @@ mod tests {
             home_visible: available,
             failure: None,
             last_checked_day: None,
+            progress: None,
         }
     }
 
@@ -282,5 +349,35 @@ mod tests {
         assert!(!actions(&view(Phase::Available, true), false)
             .iter()
             .any(|(_, action, _)| *action == Act::DismissUpdate));
+    }
+
+    #[test]
+    fn update_dialog_later_only_closes_dialog_without_dismissing_home_card() {
+        let [later, update] = dialog_actions();
+        assert_eq!(later.1, Act::CloseUpdateDialog);
+        assert_eq!(update.1, Act::UpdateNow);
+    }
+
+    #[test]
+    fn update_progress_bar_reflects_preparation_download_and_deployment() {
+        assert!(progress_bar(&view(Phase::Available, true)).is_none());
+        assert!(progress_bar(&view(Phase::Preparing, true)).is_some());
+
+        let mut downloading = view(Phase::Installing, true);
+        downloading.progress = Some(InstallProgress {
+            stage: InstallStage::Downloading,
+            percent: 42,
+        });
+        let (ratio, label) = progress_bar(&downloading).unwrap();
+        assert!((ratio - 0.42).abs() < 0.001);
+        assert_eq!(label, "42%");
+
+        downloading.progress = Some(InstallProgress {
+            stage: InstallStage::Deploying,
+            percent: 100,
+        });
+        let (deploy_ratio, _) = progress_bar(&downloading).unwrap();
+        assert_eq!(deploy_ratio, 1.0);
+        assert_eq!(progress_bar(&view(Phase::Installed, false)).unwrap().1, "100%");
     }
 }

@@ -54,6 +54,18 @@ impl TrayKind {
             Self::Generic | Self::Auto => 4,
         }
     }
+
+    /// Windows Segoe Fluent Icons / Segoe MDL2 Assets 对应的设备图标字形，
+    /// 任务栏电量条与软件内统一复用这一套映射。
+    pub fn fluent_glyph(self) -> &'static str {
+        match self {
+            Self::Mouse => "\u{e962}",
+            Self::Keyboard => "\u{e765}",
+            Self::Headset => "\u{e7f6}",
+            Self::Gamepad => "\u{e7fc}",
+            Self::Auto | Self::Generic => "\u{e772}",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

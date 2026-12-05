@@ -1,6 +1,31 @@
 
 use crate::paths;
 
+/// 任务栏电量条在水平任务栏上的停靠位置。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskbarPosition {
+    Left,
+    #[default]
+    Right,
+}
+
+impl TaskbarPosition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            _ => None,
+        }
+    }
+}
+
 /// 全部可配置项。加新项时记得同时改 [`Settings::default`] 和 [`Settings::parse`]。
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -20,8 +45,10 @@ pub struct Settings {
     pub refresh_interval_sec: u64,
     /// 是否启用托盘图标。
     pub tray_enabled: bool,
-    /// 在通知区域左侧显示任务栏电量条。
+    /// 在任务栏显示电量条。
     pub taskbar_widget_enabled: bool,
+    /// 任务栏电量条显示位置：默认右侧（通知区域左侧），可选左侧。
+    pub taskbar_widget_position: TaskbarPosition,
     /// MSIX 版是否启用 Windows 低电量通知。绿色版不显示也不调用。
     pub notify_low_battery: bool,
     /// 窗口关闭时的行为："ask"（每次询问）、"minimize"（最小化到托盘）、"quit"（直接退出）。
@@ -52,6 +79,7 @@ impl Default for Settings {
             refresh_interval_sec: 60,
             tray_enabled: false,
             taskbar_widget_enabled: true,
+            taskbar_widget_position: TaskbarPosition::Right,
             notify_low_battery: true,
             close_mode: "ask".to_string(),
             theme: "system".to_string(),
@@ -124,6 +152,12 @@ impl Settings {
                     Some(b) => s.taskbar_widget_enabled = b,
                     None => warnings.push(format!(
                         "taskbar_widget_enabled={v} 不是布尔值（true/false），已忽略"
+                    )),
+                },
+                "taskbar_widget_position" => match TaskbarPosition::parse(v) {
+                    Some(pos) => s.taskbar_widget_position = pos,
+                    None => warnings.push(format!(
+                        "taskbar_widget_position={v} 不是有效位置（left/right），已忽略"
                     )),
                 },
                 "notify_low_battery" => match parse_bool(v) {
@@ -222,10 +256,15 @@ impl Settings {
         s.push_str(&format!("refresh_interval_sec={}\n\n", self.refresh_interval_sec));
         s.push_str("# 是否启用托盘图标（true/false）。\n");
         s.push_str(&format!("tray_enabled={}\n\n", self.tray_enabled));
-        s.push_str("# 是否在通知区域左侧显示任务栏电量条（true/false）。\n");
+        s.push_str("# 是否在任务栏显示电量条（true/false）。\n");
         s.push_str(&format!(
-            "taskbar_widget_enabled={}\n\n",
+            "taskbar_widget_enabled={}\n",
             self.taskbar_widget_enabled
+        ));
+        s.push_str("# 任务栏电量条显示位置（left=左侧，right=右侧，默认 right）。\n");
+        s.push_str(&format!(
+            "taskbar_widget_position={}\n\n",
+            self.taskbar_widget_position.as_str()
         ));
         s.push_str("# Microsoft Store 版本是否启用 Windows 低电量通知（true/false）。\n");
         s.push_str(&format!(
@@ -520,14 +559,19 @@ mod preset_tests {
     fn taskbar_widget_setting_roundtrips_and_bad_values_are_ignored() {
         let mut cfg = Settings::default();
         assert!(cfg.taskbar_widget_enabled);
+        assert_eq!(cfg.taskbar_widget_position, TaskbarPosition::Right);
         cfg.taskbar_widget_enabled = false;
+        cfg.taskbar_widget_position = TaskbarPosition::Left;
         let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
         assert!(warnings.is_empty());
         assert!(!loaded.taskbar_widget_enabled);
-        let (fallback, warnings) =
-            Settings::parse_collect("taskbar_widget_enabled=maybe");
+        assert_eq!(loaded.taskbar_widget_position, TaskbarPosition::Left);
+        let (fallback, warnings) = Settings::parse_collect(
+            "taskbar_widget_enabled=maybe\ntaskbar_widget_position=center",
+        );
         assert!(fallback.taskbar_widget_enabled);
-        assert_eq!(warnings.len(), 1);
+        assert_eq!(fallback.taskbar_widget_position, TaskbarPosition::Right);
+        assert_eq!(warnings.len(), 2);
     }
 
     #[test]

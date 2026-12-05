@@ -147,13 +147,7 @@ impl Mask {
 }
 
 fn glyph(kind: TrayKind) -> &'static str {
-    match kind {
-        TrayKind::Mouse => "\u{e962}",
-        TrayKind::Keyboard => "\u{e765}",
-        TrayKind::Headset => "\u{e7f6}",
-        TrayKind::Gamepad => "\u{e7fc}",
-        TrayKind::Auto | TrayKind::Generic => "\u{e772}",
-    }
+    kind.fluent_glyph()
 }
 
 struct Item { icon: Mask, label: Mask, charge: Option<Mask>, icon_color: u32, color: u32 }

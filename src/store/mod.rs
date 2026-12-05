@@ -4,7 +4,7 @@ pub mod restart;
 
 use api::{Api, Completion, Pending};
 use state::{local_day, CheckKind, Record, State};
-pub use state::{Failure, Phase, View};
+pub use state::{Failure, InstallProgress, InstallStage, Phase, View};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -168,6 +168,10 @@ impl Controller {
             let mut inner = self.inner.borrow_mut();
             inner.state.phase = Phase::Installing;
             inner.state.failure = None;
+            inner.state.progress = Some(InstallProgress {
+                stage: InstallStage::Pending,
+                percent: 0,
+            });
             inner.updates.clone()
         };
         match self.with_api(|api| api.update(&updates)) {
@@ -177,6 +181,7 @@ impl Controller {
                 let mut inner = self.inner.borrow_mut();
                 inner.state.phase = Phase::UpdateFailed;
                 inner.state.failure = Some(error);
+                inner.state.progress = None;
                 drop(inner);
                 api::unregister_restart();
             }
@@ -214,12 +219,16 @@ impl Controller {
     }
 
     pub fn preparation_failed(&self) {
-        self.inner.borrow_mut().state.phase = Phase::UpdateFailed;
+        let mut inner = self.inner.borrow_mut();
+        inner.state.phase = Phase::UpdateFailed;
+        inner.state.progress = None;
     }
 
     pub fn preparation_canceled(&self) {
         crate::diagnostics::event("store_update_canceled", "preparation");
-        self.inner.borrow_mut().state.phase = Phase::Canceled;
+        let mut inner = self.inner.borrow_mut();
+        inner.state.phase = Phase::Canceled;
+        inner.state.progress = None;
     }
 
     pub fn restart(&self) {
@@ -237,7 +246,10 @@ impl Controller {
 
     fn restart_failed(&self, error: &str) {
         crate::diagnostics::event("store_restart_failed", error);
-        self.inner.borrow_mut().state.phase = Phase::RestartFailed;
+        let mut inner = self.inner.borrow_mut();
+        inner.state.phase = Phase::RestartFailed;
+        inner.state.progress = None;
+        drop(inner);
         api::unregister_restart();
     }
 
@@ -271,6 +283,7 @@ impl Controller {
         inner.state.phase = Phase::Canceled;
         inner.state.retry_at = None;
         inner.state.failure = None;
+        inner.state.progress = None;
     }
 
     pub fn tick(&self) -> bool {
@@ -284,7 +297,14 @@ impl Controller {
             let result = pending.poll();
             self.in_api.set(false);
             match result {
-                Ok(None) => self.inner.borrow_mut().pending = Some(pending),
+                Ok(None) => {
+                    let progress = pending.progress();
+                    let mut inner = self.inner.borrow_mut();
+                    if let Some(progress) = progress {
+                        inner.state.progress = Some(progress);
+                    }
+                    inner.pending = Some(pending);
+                }
                 Ok(Some(Completion::Checked(updates))) => {
                     let mut inner = self.inner.borrow_mut();
                     inner.state.checked(!updates.is_empty(), local_day());
@@ -297,6 +317,10 @@ impl Controller {
                     let mut inner = self.inner.borrow_mut();
                     inner.state.phase = Phase::Installed;
                     inner.state.record.available = false;
+                    inner.state.progress = Some(InstallProgress {
+                        stage: InstallStage::Deploying,
+                        percent: 100,
+                    });
                     drop(inner);
                     self.save();
                     self.restart();
@@ -308,6 +332,7 @@ impl Controller {
                     inner.state.phase = Phase::Canceled;
                     inner.state.retry_at = None;
                     inner.state.failure = None;
+                    inner.state.progress = None;
                     drop(inner);
                     if installing {
                         api::unregister_restart();
@@ -322,6 +347,7 @@ impl Controller {
                     } else {
                         inner.state.phase = Phase::UpdateFailed;
                         inner.state.failure = Some(error);
+                        inner.state.progress = None;
                     }
                     drop(inner);
                     if installing {

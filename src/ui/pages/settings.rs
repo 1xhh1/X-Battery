@@ -145,7 +145,10 @@ fn settings_general(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
 
 fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     c.h2(p, crate::tr!("托盘与任务栏"), true);
-    let card = c.card(p, layout::ROW_H * if d.cfg.tray_enabled { 3.0 } else { 2.0 });
+    let rows = 2
+        + usize::from(d.cfg.taskbar_widget_enabled)
+        + usize::from(d.cfg.tray_enabled);
+    let card = c.card(p, layout::ROW_H * rows as f32);
     let mut y = card.y;
     // 托盘
     {
@@ -175,6 +178,41 @@ fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
         p.switch(sw, d.cfg.taskbar_widget_enabled, true);
         ui.hot(sw, Act::Toggle(Pref::TaskbarWidget));
+        if d.cfg.taskbar_widget_enabled || d.cfg.tray_enabled {
+            row_rule(p, card, area);
+        }
+        y += layout::ROW_H;
+    }
+    if d.cfg.taskbar_widget_enabled {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::ui::feedback::text("任务栏显示位置", "Taskbar position"),
+            Some(crate::ui::feedback::text(
+                "选择电量条显示在任务栏的左侧或右侧",
+                "Place the battery strip on the left or right side of the taskbar",
+            )),
+            140.0,
+        );
+        let sel = usize::from(d.cfg.taskbar_widget_position == crate::settings::TaskbarPosition::Right);
+        segmented(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 140.0, 30.0),
+            &[
+                crate::ui::feedback::text("左侧", "Left"),
+                crate::ui::feedback::text("右侧", "Right"),
+            ],
+            sel,
+            |i| {
+                Act::SetTaskbarPosition(if i == 0 {
+                    crate::settings::TaskbarPosition::Left
+                } else {
+                    crate::settings::TaskbarPosition::Right
+                })
+            },
+        );
         if d.cfg.tray_enabled {
             row_rule(p, card, area);
         }

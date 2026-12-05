@@ -2010,6 +2010,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
         cfg.taskbar_widget_enabled,
         None,
         crate::autostart::system_uses_light_theme(),
+        cfg.taskbar_widget_position,
     );
 
     let mut notice = nwg::Notice::default();
@@ -2418,6 +2419,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
     let signal_min = Arc::clone(&signal);
     let store_e = Rc::clone(&store_updates);
     let session_ending = Cell::new(false);
+    let store_fast_timer = Cell::new(false);
     const STORE_TIMER: usize = 90;
     // 第二个参数是**处理器 id**（nwg 要求 > 0xFFFF），要过滤的消息在回调里判。
     let min_handler =
@@ -2447,6 +2449,10 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                             && win32::GetForegroundWindow() == hwnd
                     };
                     let (changed, error) = store_min.tick(&shared_language, &signal_min);
+                    let fast = store_min.busy();
+                    if store_fast_timer.replace(fast) != fast {
+                        unsafe { win32::SetTimer(hwnd, STORE_TIMER, if fast { 200 } else { 1000 }, 0); }
+                    }
                     let home_active = canvas_min.with_ui(|ui| ui.can_prompt_update(main_active));
                     if store_min.controller.take_prompt(home_active) {
                         canvas_min.with_ui_mut(|ui| {
@@ -2740,6 +2746,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         cfg.taskbar_widget_enabled,
                         taskbar_strip_content(&readings, &cfg),
                         crate::autostart::system_uses_light_theme(),
+                        cfg.taskbar_widget_position,
                     );
                     if notify_low && crate::notifications::supported() {
                         for (key, name, level) in low_alerts {

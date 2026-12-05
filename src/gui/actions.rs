@@ -96,7 +96,7 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
     }
 
     if env.store.busy() && !matches!(a, Act::None | Act::Nav(_) | Act::SettingsSection(_)
-        | Act::OpenStore | Act::CancelUpdate | Act::DismissUpdate) {
+        | Act::OpenStore | Act::CancelUpdate | Act::CloseUpdateDialog | Act::DismissUpdate) {
         env.say(crate::ui::feedback::text("正在准备或安装更新，请稍候。", "An update is being prepared or installed. Please wait."));
         return;
     }
@@ -236,6 +236,23 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                 env.signal.request_quit();
                 nwg::stop_thread_dispatch();
             }
+        }
+
+        Act::SetTaskbarPosition(pos) => {
+            if env.set_cfg(|c| c.taskbar_widget_position = pos).is_err() {
+                return;
+            }
+            env.say(match pos {
+                crate::settings::TaskbarPosition::Left => crate::ui::feedback::text(
+                    "✔ 任务栏电量条已切换至左侧",
+                    "✔ Taskbar battery strip moved to left",
+                ),
+                crate::settings::TaskbarPosition::Right => crate::ui::feedback::text(
+                    "✔ 任务栏电量条已切换至右侧",
+                    "✔ Taskbar battery strip moved to right",
+                ),
+            });
+            env.canvas.repaint_now();
         }
 
         Act::SetTheme(idx) => {
@@ -508,6 +525,10 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
             if env.store.begin(StorePreparationAction::Restart, env.shared) {
                 env.canvas.repaint_now();
             }
+        }
+        Act::CloseUpdateDialog => {
+            env.canvas.with_ui_mut(|ui| ui.show_update_dialog = false);
+            env.canvas.repaint_now();
         }
         Act::DismissUpdate => {
             env.canvas.with_ui_mut(|ui| ui.show_update_dialog = false);

@@ -14,6 +14,14 @@ pub enum Icon {
 }
 
 pub fn draw(p: &mut Painter, icon: Icon, r: R, color: u32, rotation: f32) {
+    if let Icon::Device(kind) = icon {
+        if rotation.abs() < 0.01 {
+            let size = (r.w.min(r.h) * 0.92).max(11.0);
+            if p.fluent_icon(kind.fluent_glyph(), r, size, color) {
+                return;
+            }
+        }
+    }
     let width = match icon {
         Icon::Device(_) => 1.5,
         _ => 1.6,

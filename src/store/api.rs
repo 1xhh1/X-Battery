@@ -1,8 +1,14 @@
-use super::state::Failure;
+use super::state::{Failure, InstallProgress, InstallStage};
+use std::sync::{
+    atomic::{AtomicU16, Ordering},
+    Arc,
+};
 use std::time::{Duration, Instant};
 use windows::core::{Interface, PCWSTR};
 use windows::ApplicationModel::Package;
-use windows::Services::Store::{StoreContext, StorePackageUpdate, StorePackageUpdateState};
+use windows::Services::Store::{
+    StoreContext, StorePackageUpdate, StorePackageUpdateState, StorePackageUpdateStatus,
+};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Recovery::{
     RegisterApplicationRestart, UnregisterApplicationRestart, RESTART_NO_CRASH, RESTART_NO_HANG,
@@ -11,7 +17,7 @@ use windows::Win32::System::Recovery::{
 use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_SINGLETHREADED};
 use windows::Win32::UI::Shell::IInitializeWithWindow;
 use windows_collections::IIterable;
-use windows_future::AsyncStatus;
+use windows_future::{AsyncOperationProgressHandler, AsyncStatus};
 
 pub enum Completion {
     Checked(Vec<StorePackageUpdate>),
@@ -22,6 +28,7 @@ pub enum Completion {
 pub struct Pending {
     poll: Box<dyn Fn() -> Result<Option<Completion>, Failure>>,
     cancel: Box<dyn Fn()>,
+    progress: Option<Arc<AtomicU16>>,
     deadline: Option<Instant>,
 }
 
@@ -37,9 +44,69 @@ impl Pending {
         (self.poll)()
     }
 
+    pub fn progress(&self) -> Option<InstallProgress> {
+        self.progress
+            .as_ref()
+            .and_then(|value| decode_progress(value.load(Ordering::Relaxed)))
+    }
+
     pub fn cancel(&self) {
         (self.cancel)();
     }
+}
+
+fn progress_percent(total: f64, package: f64, downloaded: u64, total_size: u64) -> u8 {
+    let ratio = if total.is_finite() && total > 0.0 {
+        total
+    } else if package.is_finite() && package > 0.0 {
+        package
+    } else if total_size > 0 {
+        downloaded.min(total_size) as f64 / total_size as f64
+    } else {
+        0.0
+    };
+    (ratio.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+fn encode_progress(
+    state: StorePackageUpdateState,
+    total: f64,
+    package: f64,
+    downloaded: u64,
+    total_size: u64,
+) -> Option<u16> {
+    let (stage, percent) = match state {
+        StorePackageUpdateState::Pending => (1u16, 0u8),
+        StorePackageUpdateState::Downloading => {
+            (2u16, progress_percent(total, package, downloaded, total_size))
+        }
+        StorePackageUpdateState::Deploying | StorePackageUpdateState::Completed => (3u16, 100u8),
+        _ => return None,
+    };
+    Some((stage << 8) | u16::from(percent.min(100)))
+}
+
+fn decode_progress(raw: u16) -> Option<InstallProgress> {
+    let stage = match raw >> 8 {
+        1 => InstallStage::Pending,
+        2 => InstallStage::Downloading,
+        3 => InstallStage::Deploying,
+        _ => return None,
+    };
+    Some(InstallProgress {
+        stage,
+        percent: ((raw & 0xFF) as u8).min(100),
+    })
+}
+
+fn encode_status(status: &StorePackageUpdateStatus) -> Option<u16> {
+    encode_progress(
+        status.PackageUpdateState,
+        status.TotalDownloadProgress,
+        status.PackageDownloadProgress,
+        status.PackageBytesDownloaded,
+        status.PackageDownloadSizeInBytes,
+    )
 }
 
 struct Apartment;
@@ -107,6 +174,7 @@ impl Api {
             cancel: Box::new(move || {
                 let _ = cancellation.Cancel();
             }),
+            progress: None,
             deadline: Some(Instant::now() + Duration::from_secs(45)),
         })
     }
@@ -127,6 +195,18 @@ impl Api {
                 .RequestDownloadAndInstallStorePackageUpdatesAsync(&packages)
         }
         .map_err(failure)?;
+        let progress = Arc::new(AtomicU16::new(0));
+        let progress_cb = Arc::clone(&progress);
+        let _ = operation.SetProgress(&AsyncOperationProgressHandler::new(
+            move |_, status: windows::core::Ref<'_, StorePackageUpdateStatus>| {
+                if let Some(status) = status.as_ref() {
+                    if let Some(encoded) = encode_status(status) {
+                        progress_cb.store(encoded, Ordering::Relaxed);
+                    }
+                }
+                Ok(())
+            },
+        ));
         let cancellation = operation.clone();
         Ok(Pending {
             poll: Box::new(move || {
@@ -141,6 +221,7 @@ impl Api {
             cancel: Box::new(move || {
                 let _ = cancellation.Cancel();
             }),
+            progress: Some(progress),
             deadline: None,
         })
     }
@@ -205,5 +286,49 @@ mod tests {
         ] {
             assert!(transfer_result(state).is_err());
         }
+    }
+
+    #[test]
+    fn store_progress_encoding_clamps_and_maps_stages() {
+        assert_eq!(decode_progress(0), None);
+        let pending = encode_progress(StorePackageUpdateState::Pending, 0.0, 0.0, 0, 0).unwrap();
+        assert_eq!(
+            decode_progress(pending),
+            Some(InstallProgress {
+                stage: InstallStage::Pending,
+                percent: 0
+            })
+        );
+        let downloading =
+            encode_progress(StorePackageUpdateState::Downloading, 0.426, 0.0, 0, 0).unwrap();
+        assert_eq!(
+            decode_progress(downloading),
+            Some(InstallProgress {
+                stage: InstallStage::Downloading,
+                percent: 43
+            })
+        );
+        let by_bytes =
+            encode_progress(StorePackageUpdateState::Downloading, f64::NAN, 0.0, 750, 1000).unwrap();
+        assert_eq!(
+            decode_progress(by_bytes),
+            Some(InstallProgress {
+                stage: InstallStage::Downloading,
+                percent: 75
+            })
+        );
+        let deploying =
+            encode_progress(StorePackageUpdateState::Deploying, 0.9, 0.9, 0, 0).unwrap();
+        assert_eq!(
+            decode_progress(deploying),
+            Some(InstallProgress {
+                stage: InstallStage::Deploying,
+                percent: 100
+            })
+        );
+        assert_eq!(
+            encode_progress(StorePackageUpdateState::OtherError, 0.5, 0.5, 0, 0),
+            None
+        );
     }
 }

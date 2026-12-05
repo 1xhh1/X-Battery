@@ -54,6 +54,20 @@ impl Failure {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstallStage {
+    Pending,
+    Downloading,
+    Deploying,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InstallProgress {
+    pub stage: InstallStage,
+    /// 0..=100 的百分比进度。
+    pub percent: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     pub phase: Phase,
@@ -61,6 +75,7 @@ pub struct View {
     pub home_visible: bool,
     pub failure: Option<Failure>,
     pub last_checked_day: Option<u32>,
+    pub progress: Option<InstallProgress>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -100,6 +115,7 @@ pub struct State {
     pub record: Record,
     pub phase: Phase,
     pub failure: Option<Failure>,
+    pub progress: Option<InstallProgress>,
     pub check_kind: CheckKind,
     pub retry_at: Option<Instant>,
     automatic_attempts: u8,
@@ -118,6 +134,7 @@ impl State {
             record,
             phase,
             failure: None,
+            progress: None,
             check_kind: CheckKind::Automatic,
             retry_at: None,
             automatic_attempts: 0,
@@ -142,6 +159,7 @@ impl State {
         self.retry_at = None;
         self.phase = Phase::Checking;
         self.failure = None;
+        self.progress = None;
         true
     }
 
@@ -150,6 +168,7 @@ impl State {
         self.record.last_checked_day = Some(day);
         self.retry_at = None;
         self.failure = None;
+        self.progress = None;
         self.phase = if !available {
             Phase::Current
         } else if self.check_kind == CheckKind::BeforeUpdate {
@@ -166,6 +185,7 @@ impl State {
     pub fn check_failed(&mut self, failure: Failure, now: Instant) {
         self.phase = Phase::CheckFailed;
         self.failure = Some(failure);
+        self.progress = None;
         self.retry_at = if self.check_kind == CheckKind::Automatic
             && self.automatic_attempts < MAX_AUTO_ATTEMPTS
         {
@@ -209,6 +229,7 @@ impl State {
             home_visible,
             failure: self.failure,
             last_checked_day: self.record.last_checked_day,
+            progress: self.progress,
         }
     }
 }

@@ -214,6 +214,8 @@ pub enum Act {
     /// 指定配色偏好。设置页的「外观」分段控件用：
     /// 0 = 跟随系统，1 = 浅色，2 = 深色。
     SetTheme(u8),
+    /// 设置页「托盘与任务栏」：切换任务栏电量条显示位置（左侧 / 右侧）。
+    SetTaskbarPosition(crate::settings::TaskbarPosition),
     /// 设置页：备份到文件。
     Backup,
     /// 设置页：从文件还原。
@@ -235,6 +237,7 @@ pub enum Act {
     CheckUpdate,
     UpdateNow,
     RestartUpdatedApp,
+    CloseUpdateDialog,
     DismissUpdate,
     CancelUpdate,
     ExitToStoreUpdate,
@@ -1171,7 +1174,7 @@ mod drag_tests {
     fn automatic_update_reminders_are_limited_to_home() {
         let view = crate::store::View {
             phase: crate::store::Phase::Available, available: true, home_visible: true,
-            failure: None, last_checked_day: None,
+            failure: None, last_checked_day: None, progress: None,
         };
         let mut ui = Ui::default();
         assert!(ui.show_home_update(&view));
@@ -1239,7 +1242,7 @@ mod drag_tests {
     #[test]
     fn update_and_review_actions_work_without_a_device() {
         for action in [Act::CheckUpdate, Act::UpdateNow, Act::RestartUpdatedApp,
-            Act::CancelUpdate, Act::DismissUpdate, Act::ExitToStoreUpdate, Act::ReviewStore] {
+            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::ExitToStoreUpdate, Act::ReviewStore] {
             assert!(!action.needs_device());
         }
     }

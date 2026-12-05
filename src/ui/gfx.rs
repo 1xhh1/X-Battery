@@ -326,11 +326,27 @@ pub struct Fonts {
     family: *mut c_void,
     /// key = `(字号 × 10) as u32` + 是否粗体。
     cache: HashMap<(u32, bool), *mut c_void>,
+    /// 系统图标字体家族（Segoe Fluent Icons / Segoe MDL2 Assets），用于与任务栏图标统一。
+    icon_family: *mut c_void,
+    icon_cache: HashMap<u32, *mut c_void>,
     /// 只读缓存不是线程安全的 —— 用 PhantomData 明确禁止它跨线程。
     _not_send: std::marker::PhantomData<*mut ()>,
 }
 
 impl Fonts {
+    fn open_family(face: &str) -> *mut c_void {
+        let name: Vec<u16> = face.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut family: *mut c_void = std::ptr::null_mut();
+        let st = unsafe {
+            GdipCreateFontFamilyFromName(name.as_ptr(), std::ptr::null_mut(), &mut family)
+        };
+        if st == OK {
+            family
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+
     /// 建字体表。`face` 是字体族名，例如 `"Microsoft YaHei UI"`。
     ///
     /// 返回 `None` 说明系统里没有这个字体族 —— 调用方应该回落，
@@ -346,16 +362,20 @@ impl Fonts {
         if !start() {
             return None;
         }
-        let name: Vec<u16> = face.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut family: *mut c_void = std::ptr::null_mut();
-        let st =
-            unsafe { GdipCreateFontFamilyFromName(name.as_ptr(), std::ptr::null_mut(), &mut family) };
-        if st != OK || family.is_null() {
+        let family = Self::open_family(face);
+        if family.is_null() {
             return None;
         }
+        let icon_family = ["Segoe Fluent Icons", "Segoe MDL2 Assets"]
+            .into_iter()
+            .map(Self::open_family)
+            .find(|f| !f.is_null())
+            .unwrap_or(std::ptr::null_mut());
         Some(Fonts {
             family,
             cache: HashMap::new(),
+            icon_family,
+            icon_cache: HashMap::new(),
             _not_send: std::marker::PhantomData,
         })
     }
@@ -383,6 +403,21 @@ impl Fonts {
         font
     }
 
+    fn get_icon(&mut self, size: f32) -> *mut c_void {
+        if self.icon_family.is_null() {
+            return std::ptr::null_mut();
+        }
+        let key = (size * 10.0).round() as u32;
+        if let Some(&f) = self.icon_cache.get(&key) {
+            return f;
+        }
+        let mut font: *mut c_void = std::ptr::null_mut();
+        let st = unsafe { GdipCreateFont(self.icon_family, size, 0, 2, &mut font) };
+        let font = if st == OK { font } else { std::ptr::null_mut() };
+        self.icon_cache.insert(key, font);
+        font
+    }
+
     /// 释放所有已缓存的字号，**保留字体家族**。
     ///
     /// 窗口最小化/收进托盘时调用：`GpFont` 只有绘制时才用得上，藏着等于白占
@@ -393,18 +428,22 @@ impl Fonts {
                 unsafe { GdipDeleteFont(f) };
             }
         }
+        for (_, f) in self.icon_cache.drain() {
+            if !f.is_null() {
+                unsafe { GdipDeleteFont(f) };
+            }
+        }
     }
 }
 
 impl Drop for Fonts {
     fn drop(&mut self) {
-        for (_, f) in self.cache.drain() {
-            if !f.is_null() {
-                unsafe { GdipDeleteFont(f) };
-            }
-        }
+        self.clear();
         if !self.family.is_null() {
             unsafe { GdipDeleteFontFamily(self.family) };
+        }
+        if !self.icon_family.is_null() {
+            unsafe { GdipDeleteFontFamily(self.icon_family) };
         }
     }
 }
@@ -1168,6 +1207,38 @@ impl<'a> Painter<'a> {
         }
         unsafe {
             GdipDrawString(self.g, u.as_ptr(), u.len() as i32, font, &layout, fmt, brush);
+        }
+    }
+
+    /// 使用系统图标字体（Segoe Fluent Icons / MDL2 Assets）居中绘制单个图标字形。
+    /// 若系统缺少对应字体则返回 `false`，由调用方回退到矢量线条绘制。
+    pub fn fluent_icon(&mut self, glyph: &str, r: R, size: f32, color: u32) -> bool {
+        let r = self.snapped_text_rect(r);
+        let size = self.snapped_font_size(size);
+        if glyph.is_empty() || color >> 24 == 0 {
+            return true;
+        }
+        if !self.visible(r) {
+            return true;
+        }
+        let font = self.fonts.get_icon(size);
+        if font.is_null() {
+            return false;
+        }
+        let u: Vec<u16> = glyph.encode_utf16().collect();
+        let layout = RectF {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        };
+        let fmt = self.obj.fmt_oneline(1);
+        let brush = self.obj.brush(color);
+        if fmt.is_null() || brush.is_null() {
+            return false;
+        }
+        unsafe {
+            GdipDrawString(self.g, u.as_ptr(), u.len() as i32, font, &layout, fmt, brush) == OK
         }
     }
 
