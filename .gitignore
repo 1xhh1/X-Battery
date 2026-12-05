@@ -50,6 +50,8 @@ msix/store-credentials.psd1
 !/docs/PROTOCOLS.md
 !/docs/PROTOCOLS.en.md
 !/docs/README.en.md
+!/docs/images/
+!/docs/images/*.png
 /tests/
 /test-results/
 /mock-devices.txt
