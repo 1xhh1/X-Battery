@@ -1,7 +1,8 @@
-1.5.5
+1.5.6
 
-- Improve Microsoft Store in-app updates to begin downloading immediately after launch and display a live countdown before auto-restart when needed.
-- Expand generic Bluetooth battery support to cover pure BLE / GATT peripherals and clean up system Hands-Free name suffixes.
-- Add read-only battery support for generic VIA / QMK wireless keyboards that expose the battery extension.
-- Reduce idle background thread count and memory footprint across background discovery and non-input windows.
-- Adopt the GPL-3.0-only open-source license for source code.
+- Add battery readout, DPI adjustment, and polling rate configuration for SteelSeries Rival 3, Aerox 3/5/9, and Prime wireless mice.
+- Add battery readout, DPI adjustment, and polling rate configuration for Corsair Dark Core, M75, M65, Sabre, Nightsabre, Scimitar, Ironclaw, Katar Pro, and Harpoon wireless mice and Slipstream receivers.
+- Add battery readout support for Corsair and SteelSeries wireless keyboards and extended wireless headsets.
+- Add battery readout support for Razer BlackShark and Barracuda headsets, HyperX mice and headsets, Keychron mice and keyboards, ASUS ROG and TUF wireless headsets, Sony PULSE 3D, Logitech Astro A50 Gen 5, Audeze, JBL, Jabra, and EPOS peripherals.
+- Add battery readout support across Darmoshark, Waizowl, Glorious, WLmouse, G-Wolves, LAMZU, Ninjutso, Finalmouse, VAXEE, NZXT, MSI, Cooler Master, Delux, Lenovo Legion, Machenike, ThundeRobot, Xiaomi, CHERRY, HP, CHAOS, and RAWM wireless mice and headsets.
+- Add battery readout support for Sony DualShock 4, Nintendo Switch Pro and Joy-Con, Valve Steam Controller 2025, NVIDIA SHIELD, Amazon Luna, Beitong KP40D, and SInput controllers.

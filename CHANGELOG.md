@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.5.6
+
+- 新增赛睿 Rival 3、Aerox 3/5/9、Prime 系列无线鼠标的电量读取及 DPI 与回报率设置支持。
+- 新增海盗船 Dark Core、M75、M65、Sabre、Nightsabre、Scimitar、Ironclaw、Katar Pro、Harpoon 系列无线鼠标及 Slipstream 接收器的电量读取与 DPI、回报率配置支持。
+- 新增海盗船与赛睿无线键盘及全系扩展无线耳机的电量读取支持。
+- 新增雷蛇 BlackShark 与 Barracuda 无线耳机、HyperX 键鼠耳机、Keychron 键鼠、ASUS ROG 与 TUF 无线耳机、Sony PULSE 3D、Logitech Astro A50 Gen 5、Audeze、JBL、Jabra、EPOS 等国际外设电量读取支持。
+- 新增达摩鲨、Waizowl、Glorious、WLmouse、G-Wolves、LAMZU、Ninjutso、Finalmouse、VAXEE、NZXT、MSI、酷冷至尊、多彩、联想拯救者、机械师、雷神、小米、CHERRY、HP、CHAOS、RAWM 等多品牌无线鼠标及耳机电量读取支持。
+- 新增 Sony DualShock 4、Nintendo Switch Pro 与 Joy-Con、Valve Steam Controller 2025、NVIDIA SHIELD、Amazon Luna、北通鲲鹏及开源 SInput 手柄电量读取支持。
+
 ## 1.5.5
 
 - 优化微软商店应用内更新流程，软件刚启动时立即开始下载更新包并在安装前显示自动重启倒计时。

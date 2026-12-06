@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "x-battery"
-version = "1.5.5"
+version = "1.5.6"
 dependencies = [
  "base64",
  "native-windows-gui",
