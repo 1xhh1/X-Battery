@@ -853,7 +853,8 @@ impl Animation {
         self.cancel_settle(hwnd);
         if Self::visible(hwnd) {
             let deadline = Instant::now() + Duration::from_millis(u64::from(SETTLE_MS));
-            if unsafe { SetTimer(hwnd, SETTLE_TIMER_ID, SETTLE_MS, 0) } != 0 {
+            // Windows SetTimer 按 ~15.6ms 时钟滴答量化，略加 20ms 余量避免提前数毫秒触发而被 deadline 误丢弃。
+            if unsafe { SetTimer(hwnd, SETTLE_TIMER_ID, SETTLE_MS + 20, 0) } != 0 {
                 self.settle_until.set(Some(deadline));
             }
             self.sync(hwnd);
