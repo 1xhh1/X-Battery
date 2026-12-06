@@ -844,15 +844,6 @@ pub fn set_polling_rate(target: &Target, hz: u16) -> Result<(), String> {
     }
 }
 
-/// 只读枚举所有已接入 HID 接口及其描述符 Report ID 摘要（绝不向设备发送写包）。
-pub fn hid_probe(
-    vid_filter: Option<u16>,
-    pid_filter: Option<u16>,
-    vendor_only: bool,
-) -> Result<String, String> {
-    descriptor::hid_probe(vid_filter, pid_filter, vendor_only)
-}
-
 pub fn read_all(detail: bool) -> Result<Vec<Snapshot>, String> {
     let api = HidApi::load()?;
     let mut snapshots = Vec::new();

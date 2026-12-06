@@ -126,14 +126,6 @@
 
 > **详细资料**：[多品牌兼容性说明](docs/COMPATIBILITY.md) · [协议研究笔记](docs/PROTOCOLS.md) · [雷柏 nRF54L 型号表](docs/RAPOO_MODELS.md) · [ASUS / ROG 型号目录](docs/ROG_MODELS.md)
 
-### 还没支持你的外设？用 AI Agent 自助适配
-
-X-Battery 已内置只读 HID 描述符探测命令（`x-battery.exe hid-probe`）与标准 Agent 适配工作流（[`.agents/skills/adapt-peripheral/SKILL.md`](.agents/skills/adapt-peripheral/SKILL.md)）。把下面这段提示词复制给任意 Coding Agent（如 Claude Code、Codex、Cursor、Antigravity 等），替换成你的设备型号与连接方式即可开始自动适配，实测通过后欢迎提交 PR：
-
-```text
-帮我给开源项目 https://github.com/youmikk/X-Battery 适配我的外设：【填写品牌+型号】（连接方式：2.4G/有线/蓝牙）。先拉取仓库并严格按 .agents/skills/adapt-peripheral/SKILL.md 流程执行：先编译运行 x-battery.exe hid-probe 与 x-battery.exe devices 探测我当前已连接的设备，查重确认零冲突后，再通过官方桌面驱动解包/WebHID源码/兼容开源实证或抓包拿到实证协议，完成代码适配（只读电量优先接入 readonly_table.rs）、补齐单元测试与兼容文档，最后通过 cargo clippy、tools/build-release.ps1 以及真机实测（电量、充电、休眠/重连、热插拔）。
-```
-
 ---
 
 ## 获取与快速上手

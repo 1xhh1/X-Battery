@@ -47,8 +47,6 @@ const USAGE: &str = r#"x-battery.exe —— X-Battery 外设电量与 ROG 鼠标
   x-battery.exe devices                       多品牌只读设备与电量列表
   x-battery.exe device-report                 输出不含序列号与接口路径的适配报告
   x-battery.exe device-report --probe         只读探测电量/DPI并导出同次运行的脱敏报告
-  x-battery.exe hid-probe [--vid XXXX] [--pid XXXX] [--vendor-only]
-                                              只读列出已接入 HID 接口与描述符 Report ID（零写包，供适配排查）
   x-battery.exe info [--fresh]                读全部信息（一次读全，默认吃 30 秒缓存）
   x-battery.exe backup [文件]                 备份全部设备设置（默认 %USERPROFILE%\Documents\rog-mouse-ctl\backups\）
   x-battery.exe restore <文件> [--save]       从备份还原（能量块最后单独重写并断言）
@@ -156,14 +154,6 @@ fn main() -> ExitCode {
             Err(error) => { eprintln!("{error}"); ExitCode::FAILURE }
         };
     }
-    if cmd == "hid-probe" {
-        return match parse_hid_probe_args(&args[1..]).and_then(|(vid, pid, vendor_only)| {
-            backends::hid_probe(vid, pid, vendor_only)
-        }) {
-            Ok(report) => { print!("{report}"); ExitCode::SUCCESS }
-            Err(error) => { eprintln!("错误：{error}"); ExitCode::FAILURE }
-        };
-    }
     if cmd == "devices" {
         return match backends::read_all(true) {
             Ok(devices) => {
@@ -198,56 +188,6 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// 解析 `hid-probe` 子命令的可选过滤参数（`--vid`、`--pid`、`--vendor-only`）。
-fn parse_hid_probe_args(args: &[String]) -> Result<(Option<u16>, Option<u16>, bool), String> {
-    fn parse_hex_u16(flag: &str, raw: &str) -> Result<u16, String> {
-        let hex = raw
-            .strip_prefix("0x")
-            .or_else(|| raw.strip_prefix("0X"))
-            .unwrap_or(raw);
-        if hex.is_empty() || hex.len() > 4 {
-            return Err(format!("{flag} 需要 1～4 位十六进制数，收到：{raw}"));
-        }
-        u16::from_str_radix(hex, 16)
-            .map_err(|_| format!("{flag} 不是有效的十六进制数：{raw}"))
-    }
-
-    let mut vid = None;
-    let mut pid = None;
-    let mut vendor_only = false;
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        if arg == "--vendor-only" {
-            vendor_only = true;
-            i += 1;
-        } else if let Some(val) = arg.strip_prefix("--vid=") {
-            vid = Some(parse_hex_u16("--vid", val)?);
-            i += 1;
-        } else if arg == "--vid" {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| "--vid 缺少十六进制参数（例如 --vid 1532）".to_string())?;
-            vid = Some(parse_hex_u16("--vid", val)?);
-            i += 2;
-        } else if let Some(val) = arg.strip_prefix("--pid=") {
-            pid = Some(parse_hex_u16("--pid", val)?);
-            i += 1;
-        } else if arg == "--pid" {
-            let val = args
-                .get(i + 1)
-                .ok_or_else(|| "--pid 缺少十六进制参数（例如 --pid 00B4）".to_string())?;
-            pid = Some(parse_hex_u16("--pid", val)?);
-            i += 2;
-        } else {
-            return Err(format!(
-                "hid-probe 不支持的参数：{arg}（仅支持 --vid XXXX、--pid XXXX、--vendor-only）"
-            ));
-        }
-    }
-    Ok((vid, pid, vendor_only))
 }
 
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\RogMouseCtl_SingleInstance_Mutex";
@@ -827,23 +767,6 @@ fn parse_cmd(cmd: &str, pos: &[&str]) -> Result<Cmd, String> {
 mod launch_tests {
     use super::*;
     use std::cell::Cell;
-
-    #[test]
-    fn hid_probe_args_parse_valid_and_reject_invalid() {
-        let args = |xs: &[&str]| xs.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-        assert_eq!(parse_hid_probe_args(&args(&[])), Ok((None, None, false)));
-        assert_eq!(
-            parse_hid_probe_args(&args(&["--vid", "1532", "--pid=0x00b4", "--vendor-only"])),
-            Ok((Some(0x1532), Some(0x00b4), true))
-        );
-        assert_eq!(
-            parse_hid_probe_args(&args(&["--vid=0X0B05", "--pid", "1963"])),
-            Ok((Some(0x0b05), Some(0x1963), false))
-        );
-        assert!(parse_hid_probe_args(&args(&["--vid"])).is_err());
-        assert!(parse_hid_probe_args(&args(&["--vid", "ZZZZ"])).is_err());
-        assert!(parse_hid_probe_args(&args(&["--unknown"])).is_err());
-    }
 
     fn mutex_name(test: &str) -> String {
         format!("Local\\XBatteryLaunchTest_{}_{test}", std::process::id())
