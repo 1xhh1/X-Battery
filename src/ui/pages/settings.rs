@@ -720,10 +720,10 @@ pub fn draw_close_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f32) {
     ui.dialog_hot(confirm_r, Act::ConfirmCloseDialog);
 }
 
-/// 首次安装「快速上手」单页引导弹窗：一次配好开机自启、关闭常驻与任务栏位置，
+/// 首次安装「快速上手」单页引导弹窗：一次配好开机自启、关闭常驻、任务栏电量条（左/右）与托盘数字图标，
 /// 同时展示托盘快速面板、DPI/回报率切换及右键直达设备详情页的操作指引。
 pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f32) {
-    use crate::ui::widget::OnboardingDisplay;
+    use crate::settings::TaskbarPosition;
     let t = p.t;
     let en = crate::i18n::english();
 
@@ -731,8 +731,8 @@ pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f
     p.rect(R::new(0.0, 0.0, win_w, win_h), 0x7500_0000);
 
     // 居中卡片（小窗口下自动收窄，避免超出客户区）
-    let w = (if en { 536.0_f32 } else { 484.0_f32 }).min((win_w - 32.0).max(360.0));
-    let h = (if en { 468.0_f32 } else { 446.0_f32 }).min((win_h - 24.0).max(380.0));
+    let w = (if en { 548.0_f32 } else { 496.0_f32 }).min((win_w - 32.0).max(360.0));
+    let h = (if en { 496.0_f32 } else { 472.0_f32 }).min((win_h - 24.0).max(400.0));
     let r = R::new((win_w - w) / 2.0, (win_h - h) / 2.0, w, h);
     p.card(r, 12.0, t.card, t.border);
 
@@ -756,7 +756,7 @@ pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f
         12.5,
         t.text2,
     );
-    y += if en { 40.0 } else { 30.0 };
+    y += if en { 38.0 } else { 28.0 };
 
     // 勾选 1：开机自动启动
     let row1 = R::new(r.x + pad, y, inner_w, 42.0);
@@ -782,7 +782,7 @@ pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f
         Align::Left,
     );
     ui.dialog_hot(row1, Act::ToggleOnboardingAutoStart);
-    y += 48.0;
+    y += 46.0;
 
     // 勾选 2：关闭主窗口时后台常驻
     let row2 = R::new(r.x + pad, y, inner_w, 42.0);
@@ -808,31 +808,52 @@ pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f
         Align::Left,
     );
     ui.dialog_hot(row2, Act::ToggleOnboardingMinimize);
-    y += 50.0;
+    y += 46.0;
 
-    // 电量显示方式（三段式胶囊）
-    p.text(
-        crate::tr!("电量显示方式"),
-        R::new(r.x + pad, y, inner_w, 20.0),
-        12.5,
+    // 勾选 3：在任务栏显示电量 + 同行右侧紧凑「左侧 / 右侧」位置切换
+    let pos_w = if en { 56.0 } else { 52.0 };
+    let pos_gap = 6.0;
+    let pos_total_w = pos_w * 2.0 + pos_gap;
+    let row3_text_w = (inner_w - 26.0 - pos_total_w - 10.0).max(140.0);
+    let row3_hit = R::new(r.x + pad, y, inner_w - pos_total_w - 8.0, 42.0);
+    p.checkbox(
+        R::new(row3_hit.x + 2.0, row3_hit.y + 4.0, 16.0, 16.0),
+        ui.onboarding.taskbar_strip,
         true,
-        t.text2,
+    );
+    p.text(
+        crate::tr!("在任务栏显示电量"),
+        R::new(row3_hit.x + 26.0, row3_hit.y + 1.0, row3_text_w, 20.0),
+        13.0,
+        true,
+        t.text,
         Align::Left,
     );
-    y += 24.0;
-    let seg_gap = 8.0;
-    let seg_w = (inner_w - seg_gap * 2.0) / 3.0;
-    let seg_h = 32.0;
-    let display_opts = [
-        (OnboardingDisplay::TaskbarRight, crate::tr!("任务栏右侧")),
-        (OnboardingDisplay::TaskbarLeft, crate::tr!("任务栏左侧")),
-        (OnboardingDisplay::TrayOnly, crate::tr!("仅托盘图标")),
-    ];
-    for (idx, (mode, label)) in display_opts.into_iter().enumerate() {
-        let seg_r = R::new(r.x + pad + idx as f32 * (seg_w + seg_gap), y, seg_w, seg_h);
-        let active = ui.onboarding.display == mode;
-        let act = Act::SelectOnboardingDisplay(mode);
-        let hovered = ui.hover == Some(act);
+    p.text(
+        crate::tr!("直接在任务栏显示多台设备图标与实时电量，可选左侧或右侧。"),
+        R::new(row3_hit.x + 26.0, row3_hit.y + 22.0, inner_w - 26.0, 18.0),
+        11.5,
+        false,
+        t.text3,
+        Align::Left,
+    );
+    ui.dialog_hot(row3_hit, Act::ToggleOnboardingTaskbar);
+
+    let pos_y = y;
+    let pos_h = 24.0;
+    let pos_x0 = r.right() - pad - pos_total_w;
+    for (idx, (pos, label)) in [
+        (TaskbarPosition::Left, crate::tr!("左侧")),
+        (TaskbarPosition::Right, crate::tr!("右侧")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let seg_r = R::new(pos_x0 + idx as f32 * (pos_w + pos_gap), pos_y, pos_w, pos_h);
+        let enabled = ui.onboarding.taskbar_strip;
+        let active = enabled && ui.onboarding.taskbar_position == pos;
+        let act = Act::SelectOnboardingTaskbarPos(pos);
+        let hovered = enabled && ui.hover == Some(act);
         let bg = if active {
             with_alpha(t.accent, 0x24)
         } else if hovered {
@@ -841,19 +862,47 @@ pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f
             t.card
         };
         let border = if active { t.accent } else { t.border };
-        p.round(seg_r, 8.0, bg);
-        p.round_stroke(seg_r, 8.0, border, if active { 1.4 } else { 1.0 });
-        p.text(
-            label,
-            seg_r,
-            12.0,
-            active,
-            if active { t.accent } else { t.text },
-            Align::Center,
-        );
-        ui.dialog_hot(seg_r, act);
+        let fg = if !enabled {
+            t.text3
+        } else if active {
+            t.accent
+        } else {
+            t.text2
+        };
+        p.round(seg_r, 6.0, bg);
+        p.round_stroke(seg_r, 6.0, border, if active { 1.3 } else { 1.0 });
+        p.text(label, seg_r, 11.5, active, fg, Align::Center);
+        if enabled {
+            ui.dialog_hot(seg_r, act);
+        }
     }
-    y += seg_h + 16.0;
+    y += 46.0;
+
+    // 勾选 4：在托盘显示电量（独立开关，可与任务栏电量条同时开启）
+    let row4 = R::new(r.x + pad, y, inner_w, 42.0);
+    p.checkbox(
+        R::new(row4.x + 2.0, row4.y + 4.0, 16.0, 16.0),
+        ui.onboarding.tray_icon,
+        true,
+    );
+    p.text(
+        crate::tr!("在托盘显示电量"),
+        R::new(row4.x + 26.0, row4.y + 1.0, row4.w - 26.0, 20.0),
+        13.0,
+        true,
+        t.text,
+        Align::Left,
+    );
+    p.text(
+        crate::tr!("在通知区域显示主设备数字电量，可与任务栏电量条同时开启。"),
+        R::new(row4.x + 26.0, row4.y + 22.0, row4.w - 26.0, 18.0),
+        11.5,
+        false,
+        t.text3,
+        Align::Left,
+    );
+    ui.dialog_hot(row4, Act::ToggleOnboardingTray);
+    y += 50.0;
 
     // 快捷操作指引卡片（托盘快捷面板 + DPI/回报率切换 + 右键直达设备详情）
     let tips_bottom = r.bottom() - 56.0;

@@ -596,15 +596,27 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
             });
             env.canvas.repaint_now();
         }
-        Act::SelectOnboardingDisplay(mode) => {
-            env.canvas.with_ui_mut(|u| u.onboarding.display = mode);
+        Act::ToggleOnboardingTaskbar => {
+            env.canvas.with_ui_mut(|u| {
+                u.onboarding.taskbar_strip = !u.onboarding.taskbar_strip;
+            });
+            env.canvas.repaint_now();
+        }
+        Act::SelectOnboardingTaskbarPos(pos) => {
+            env.canvas.with_ui_mut(|u| {
+                u.onboarding.taskbar_strip = true;
+                u.onboarding.taskbar_position = pos;
+            });
+            env.canvas.repaint_now();
+        }
+        Act::ToggleOnboardingTray => {
+            env.canvas.with_ui_mut(|u| {
+                u.onboarding.tray_icon = !u.onboarding.tray_icon;
+            });
             env.canvas.repaint_now();
         }
         Act::ApplyOnboarding => {
-            use crate::settings::TaskbarPosition;
-            use crate::ui::widget::OnboardingDisplay;
             let draft = env.canvas.with_ui(|u| u.onboarding);
-            let tray_on = matches!(draft.display, OnboardingDisplay::TrayOnly);
             if env
                 .set_cfg(|c| {
                     c.onboarding_completed = true;
@@ -614,28 +626,15 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                     } else {
                         "ask".to_string()
                     };
-                    match draft.display {
-                        OnboardingDisplay::TaskbarRight => {
-                            c.taskbar_widget_enabled = true;
-                            c.taskbar_widget_position = TaskbarPosition::Right;
-                            c.tray_enabled = false;
-                        }
-                        OnboardingDisplay::TaskbarLeft => {
-                            c.taskbar_widget_enabled = true;
-                            c.taskbar_widget_position = TaskbarPosition::Left;
-                            c.tray_enabled = false;
-                        }
-                        OnboardingDisplay::TrayOnly => {
-                            c.taskbar_widget_enabled = false;
-                            c.tray_enabled = true;
-                        }
-                    }
+                    c.taskbar_widget_enabled = draft.taskbar_strip;
+                    c.taskbar_widget_position = draft.taskbar_position;
+                    c.tray_enabled = draft.tray_icon;
                 })
                 .is_err()
             {
                 return;
             }
-            env.tray.set_visibility(tray_on);
+            env.tray.set_visibility(draft.tray_icon);
             env.canvas.with_ui_mut(|u| u.show_onboarding_dialog = false);
             if draft.autostart {
                 if !env.submit(Cmd::AutoStart(true)) {

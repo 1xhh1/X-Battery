@@ -100,10 +100,10 @@ macro_rules! tr {
     ("开机后静默常驻后台，无需每次手动打开。") => { if $crate::i18n::english() { "Start quietly in the background when you sign in." } else { "开机后静默常驻后台，无需每次手动打开。" } };
     ("关闭主窗口时后台常驻") => { if $crate::i18n::english() { "Minimize to background on close" } else { "关闭主窗口时后台常驻" } };
     ("点击右上角关闭仅隐藏主窗口，保留任务栏电量条与托盘。") => { if $crate::i18n::english() { "Closing the window keeps the taskbar strip and tray running." } else { "点击右上角关闭仅隐藏主窗口，保留任务栏电量条与托盘。" } };
-    ("电量显示方式") => { if $crate::i18n::english() { "Battery display" } else { "电量显示方式" } };
-    ("任务栏右侧") => { if $crate::i18n::english() { "Taskbar right" } else { "任务栏右侧" } };
-    ("任务栏左侧") => { if $crate::i18n::english() { "Taskbar left" } else { "任务栏左侧" } };
-    ("仅托盘图标") => { if $crate::i18n::english() { "Tray icon only" } else { "仅托盘图标" } };
+    ("左侧") => { if $crate::i18n::english() { "Left" } else { "左侧" } };
+    ("右侧") => { if $crate::i18n::english() { "Right" } else { "右侧" } };
+    ("直接在任务栏显示多台设备图标与实时电量，可选左侧或右侧。") => { if $crate::i18n::english() { "Show device icons and live battery directly on the taskbar (left or right)." } else { "直接在任务栏显示多台设备图标与实时电量，可选左侧或右侧。" } };
+    ("在通知区域显示主设备数字电量，可与任务栏电量条同时开启。") => { if $crate::i18n::english() { "Show the primary device percentage in the system tray; works alongside the taskbar strip." } else { "在通知区域显示主设备数字电量，可与任务栏电量条同时开启。" } };
     ("快捷操作指引") => { if $crate::i18n::english() { "Quick tips" } else { "快捷操作指引" } };
     ("• 左键单击任务栏电量条或托盘图标，展开快速面板查看全部设备。") => { if $crate::i18n::english() { "• Left-click the taskbar strip or tray icon to open the quick panel." } else { "• 左键单击任务栏电量条或托盘图标，展开快速面板查看全部设备。" } };
     ("• 在快速面板左键点击设备可原地展开抽屉，支持型号可直接切换 DPI 与回报率。") => { if $crate::i18n::english() { "• Left-click a device in the quick panel to expand controls and switch DPI or polling rate." } else { "• 在快速面板左键点击设备可原地展开抽屉，支持型号可直接切换 DPI 与回报率。" } };

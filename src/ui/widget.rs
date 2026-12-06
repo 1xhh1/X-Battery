@@ -251,7 +251,9 @@ pub enum Act {
     /// 首次安装快速上手弹窗交互。
     ToggleOnboardingAutoStart,
     ToggleOnboardingMinimize,
-    SelectOnboardingDisplay(OnboardingDisplay),
+    ToggleOnboardingTaskbar,
+    SelectOnboardingTaskbarPos(crate::settings::TaskbarPosition),
+    ToggleOnboardingTray,
     ApplyOnboarding,
     SkipOnboarding,
     CancelUpdate,
@@ -282,21 +284,14 @@ pub enum Act {
 }
 
 /// 关闭窗口对话框里的单选项。
-/// 首次安装快速上手弹窗里的电量显示位置选项。
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum OnboardingDisplay {
-    #[default]
-    TaskbarRight,
-    TaskbarLeft,
-    TrayOnly,
-}
-
 /// 首次安装快速上手弹窗中的临时配置草稿（点击「应用并开始使用」后一次性落盘）。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct OnboardingDraft {
     pub autostart: bool,
     pub minimize_on_close: bool,
-    pub display: OnboardingDisplay,
+    pub taskbar_strip: bool,
+    pub taskbar_position: crate::settings::TaskbarPosition,
+    pub tray_icon: bool,
 }
 
 impl Default for OnboardingDraft {
@@ -304,7 +299,9 @@ impl Default for OnboardingDraft {
         Self {
             autostart: true,
             minimize_on_close: true,
-            display: OnboardingDisplay::TaskbarRight,
+            taskbar_strip: true,
+            taskbar_position: crate::settings::TaskbarPosition::Right,
+            tray_icon: false,
         }
     }
 }
@@ -1274,7 +1271,9 @@ mod drag_tests {
         let mut ui = Ui { show_onboarding_dialog: true, ..Default::default() };
         assert!(ui.onboarding.autostart);
         assert!(ui.onboarding.minimize_on_close);
-        assert_eq!(ui.onboarding.display, OnboardingDisplay::TaskbarRight);
+        assert!(ui.onboarding.taskbar_strip);
+        assert_eq!(ui.onboarding.taskbar_position, crate::settings::TaskbarPosition::Right);
+        assert!(!ui.onboarding.tray_icon);
         assert!(!ui.can_prompt_update(true));
         ui.dialog_hot(R::new(120.0, 200.0, 140.0, 34.0), Act::ApplyOnboarding);
         assert_eq!(ui.hit(150.0, 215.0, 500.0), Some(Act::ApplyOnboarding));
@@ -1304,7 +1303,7 @@ mod drag_tests {
     #[test]
     fn update_and_review_actions_work_without_a_device() {
         for action in [Act::CheckUpdate, Act::UpdateNow, Act::RestartUpdatedApp,
-            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::EnableAutoStartPrompt, Act::DismissAutoStartPrompt, Act::ToggleOnboardingAutoStart, Act::ToggleOnboardingMinimize, Act::SelectOnboardingDisplay(OnboardingDisplay::TaskbarRight), Act::ApplyOnboarding, Act::SkipOnboarding, Act::ExitToStoreUpdate, Act::ReviewStore] {
+            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::EnableAutoStartPrompt, Act::DismissAutoStartPrompt, Act::ToggleOnboardingAutoStart, Act::ToggleOnboardingMinimize, Act::ToggleOnboardingTaskbar, Act::SelectOnboardingTaskbarPos(crate::settings::TaskbarPosition::Right), Act::ToggleOnboardingTray, Act::ApplyOnboarding, Act::SkipOnboarding, Act::ExitToStoreUpdate, Act::ReviewStore] {
             assert!(!action.needs_device());
         }
     }
