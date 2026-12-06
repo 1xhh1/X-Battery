@@ -35,7 +35,10 @@ msix/store-credentials.psd1
 # Development tools and private notes
 /HANDOFF.md
 /AGENTS.md
-/.agents/
+/.agents/*
+!/.agents/skills/
+!/.agents/skills/adapt-peripheral/
+!/.agents/skills/adapt-peripheral/SKILL.md
 /AUDIT_REPORT.md
 /DEVICE_DETECTION_AUDIT.md
 /DEVICE_DETECTION_REGRESSION_REVIEW.md
