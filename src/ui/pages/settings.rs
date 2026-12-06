@@ -720,6 +720,202 @@ pub fn draw_close_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f32) {
     ui.dialog_hot(confirm_r, Act::ConfirmCloseDialog);
 }
 
+/// 首次安装「快速上手」单页引导弹窗：一次配好开机自启、关闭常驻与任务栏位置，
+/// 同时展示托盘快速面板、DPI/回报率切换及右键直达设备详情页的操作指引。
+pub fn draw_onboarding_dialog(p: &mut Painter, ui: &mut Ui, win_w: f32, win_h: f32) {
+    use crate::ui::widget::OnboardingDisplay;
+    let t = p.t;
+    let en = crate::i18n::english();
+
+    // 半透明遮罩蒙层
+    p.rect(R::new(0.0, 0.0, win_w, win_h), 0x7500_0000);
+
+    // 居中卡片（小窗口下自动收窄，避免超出客户区）
+    let w = (if en { 536.0_f32 } else { 484.0_f32 }).min((win_w - 32.0).max(360.0));
+    let h = (if en { 468.0_f32 } else { 446.0_f32 }).min((win_h - 24.0).max(380.0));
+    let r = R::new((win_w - w) / 2.0, (win_h - h) / 2.0, w, h);
+    p.card(r, 12.0, t.card, t.border);
+
+    let pad = 24.0;
+    let inner_w = w - pad * 2.0;
+    let mut y = r.y + 20.0;
+
+    // 标题与副标题
+    p.text(
+        crate::tr!("欢迎使用 X-Battery"),
+        R::new(r.x + pad, y, inner_w, 26.0),
+        17.0,
+        true,
+        t.text,
+        Align::Left,
+    );
+    y += 28.0;
+    p.text_wrap(
+        crate::tr!("完成几项常用设置，随时在任务栏查看电量与调节外设。"),
+        R::new(r.x + pad, y, inner_w, if en { 34.0 } else { 22.0 }),
+        12.5,
+        t.text2,
+    );
+    y += if en { 40.0 } else { 30.0 };
+
+    // 勾选 1：开机自动启动
+    let row1 = R::new(r.x + pad, y, inner_w, 42.0);
+    p.checkbox(
+        R::new(row1.x + 2.0, row1.y + 4.0, 16.0, 16.0),
+        ui.onboarding.autostart,
+        true,
+    );
+    p.text(
+        crate::tr!("开机自动启动"),
+        R::new(row1.x + 26.0, row1.y + 1.0, row1.w - 26.0, 20.0),
+        13.0,
+        true,
+        t.text,
+        Align::Left,
+    );
+    p.text(
+        crate::tr!("开机后静默常驻后台，无需每次手动打开。"),
+        R::new(row1.x + 26.0, row1.y + 22.0, row1.w - 26.0, 18.0),
+        11.5,
+        false,
+        t.text3,
+        Align::Left,
+    );
+    ui.dialog_hot(row1, Act::ToggleOnboardingAutoStart);
+    y += 48.0;
+
+    // 勾选 2：关闭主窗口时后台常驻
+    let row2 = R::new(r.x + pad, y, inner_w, 42.0);
+    p.checkbox(
+        R::new(row2.x + 2.0, row2.y + 4.0, 16.0, 16.0),
+        ui.onboarding.minimize_on_close,
+        true,
+    );
+    p.text(
+        crate::tr!("关闭主窗口时后台常驻"),
+        R::new(row2.x + 26.0, row2.y + 1.0, row2.w - 26.0, 20.0),
+        13.0,
+        true,
+        t.text,
+        Align::Left,
+    );
+    p.text(
+        crate::tr!("点击右上角关闭仅隐藏主窗口，保留任务栏电量条与托盘。"),
+        R::new(row2.x + 26.0, row2.y + 22.0, row2.w - 26.0, 18.0),
+        11.5,
+        false,
+        t.text3,
+        Align::Left,
+    );
+    ui.dialog_hot(row2, Act::ToggleOnboardingMinimize);
+    y += 50.0;
+
+    // 电量显示方式（三段式胶囊）
+    p.text(
+        crate::tr!("电量显示方式"),
+        R::new(r.x + pad, y, inner_w, 20.0),
+        12.5,
+        true,
+        t.text2,
+        Align::Left,
+    );
+    y += 24.0;
+    let seg_gap = 8.0;
+    let seg_w = (inner_w - seg_gap * 2.0) / 3.0;
+    let seg_h = 32.0;
+    let display_opts = [
+        (OnboardingDisplay::TaskbarRight, crate::tr!("任务栏右侧")),
+        (OnboardingDisplay::TaskbarLeft, crate::tr!("任务栏左侧")),
+        (OnboardingDisplay::TrayOnly, crate::tr!("仅托盘图标")),
+    ];
+    for (idx, (mode, label)) in display_opts.into_iter().enumerate() {
+        let seg_r = R::new(r.x + pad + idx as f32 * (seg_w + seg_gap), y, seg_w, seg_h);
+        let active = ui.onboarding.display == mode;
+        let act = Act::SelectOnboardingDisplay(mode);
+        let hovered = ui.hover == Some(act);
+        let bg = if active {
+            with_alpha(t.accent, 0x24)
+        } else if hovered {
+            t.bg_sunken
+        } else {
+            t.card
+        };
+        let border = if active { t.accent } else { t.border };
+        p.round(seg_r, 8.0, bg);
+        p.round_stroke(seg_r, 8.0, border, if active { 1.4 } else { 1.0 });
+        p.text(
+            label,
+            seg_r,
+            12.0,
+            active,
+            if active { t.accent } else { t.text },
+            Align::Center,
+        );
+        ui.dialog_hot(seg_r, act);
+    }
+    y += seg_h + 16.0;
+
+    // 快捷操作指引卡片（托盘快捷面板 + DPI/回报率切换 + 右键直达设备详情）
+    let tips_bottom = r.bottom() - 56.0;
+    let tips_h = (tips_bottom - y).max(108.0);
+    let tips_r = R::new(r.x + pad, y, inner_w, tips_h);
+    p.round(tips_r, 10.0, t.bg_sunken);
+    p.round_stroke(tips_r, 10.0, t.border, 1.0);
+    p.text(
+        crate::tr!("快捷操作指引"),
+        R::new(tips_r.x + 14.0, tips_r.y + 10.0, tips_r.w - 28.0, 20.0),
+        12.5,
+        true,
+        t.text,
+        Align::Left,
+    );
+    let tips = [
+        crate::tr!("• 左键单击任务栏电量条或托盘图标，展开快速面板查看全部设备。"),
+        crate::tr!("• 在快速面板左键点击设备可原地展开抽屉，支持型号可直接切换 DPI 与回报率。"),
+        crate::tr!("• 右键点击快速面板中的设备行，可直达该设备的详情与设置页。"),
+    ];
+    let mut ty = tips_r.y + 34.0;
+    let line_step = ((tips_r.bottom() - 10.0 - ty) / 3.0).max(24.0);
+    for tip in tips {
+        p.text_wrap(
+            tip,
+            R::new(tips_r.x + 14.0, ty, tips_r.w - 28.0, line_step),
+            11.5,
+            t.text2,
+        );
+        ty += line_step;
+    }
+
+    // 底部按钮栏：跳过 / 应用并开始使用
+    let apply_label = crate::tr!("应用并开始使用");
+    let skip_label = crate::tr!("跳过");
+    let apply_w = (p.measure(apply_label, 13.0, true).0 + 32.0).max(126.0);
+    let skip_w = (p.measure(skip_label, 13.0, false).0 + 28.0).max(78.0);
+    let btn_h = 34.0;
+    let btn_y = r.bottom() - 46.0;
+    let apply_r = R::new(r.right() - pad - apply_w, btn_y, apply_w, btn_h);
+    let skip_r = R::new(apply_r.x - 10.0 - skip_w, btn_y, skip_w, btn_h);
+
+    let skip_hovered = ui.hover == Some(Act::SkipOnboarding);
+    p.round(skip_r, 7.0, if skip_hovered { t.bg_sunken } else { t.card });
+    p.round_stroke(skip_r, 7.0, t.border, 1.0);
+    p.text(skip_label, skip_r, 13.0, false, t.text, Align::Center);
+    ui.dialog_hot(skip_r, Act::SkipOnboarding);
+
+    let apply_hovered = ui.hover == Some(Act::ApplyOnboarding);
+    p.round(
+        apply_r,
+        7.0,
+        if apply_hovered {
+            with_alpha(t.accent, 0xE0)
+        } else {
+            t.accent
+        },
+    );
+    p.text(apply_label, apply_r, 13.0, true, 0xFFFF_FFFF, Align::Center);
+    ui.dialog_hot(apply_r, Act::ApplyOnboarding);
+}
+
 #[cfg(test)]
 mod compact_path_tests {
     use super::compact_path;

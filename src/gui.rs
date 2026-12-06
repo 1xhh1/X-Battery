@@ -2233,6 +2233,9 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
         u.theme_pref = theme_pref;
         if after_update {
             u.open_after_update();
+        } else if !start_hidden && !cfg.onboarding_completed && !crate::mock::enabled() {
+            u.show_onboarding_dialog = true;
+            u.onboarding = crate::ui::widget::OnboardingDraft::default();
         }
     });
 
@@ -2250,6 +2253,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                 cfg,
                 autostart_text,
                 autostart_on,
+                autostart_state,
                 mut err_text,
             ) = {
                 let s = lock_shared(&shared_p);
@@ -2260,6 +2264,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                     s.cfg.clone(),
                     s.autostart_text(),
                     s.autostart_on(),
+                    s.autostart.0,
                     s.error_text(),
                 )
             };
@@ -2330,6 +2335,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                 cfg: &cfg,
                 autostart_text: &autostart_text,
                 autostart_on,
+                autostart_state,
                 native_notifications_supported: crate::notifications::supported(),
                 version: APP_VERSION,
                 readings: &readings,

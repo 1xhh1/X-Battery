@@ -66,6 +66,10 @@ pub struct Settings {
     pub notify_full_battery: bool,
     /// 窗口关闭时的行为："ask"（每次询问）、"minimize"（最小化到托盘）、"quit"（直接退出）。
     pub close_mode: String,
+    /// 是否已处理过首页「开启开机自启」引导横幅（开启、暂不开启或在设置页手动切换后置为 true）。
+    pub autostart_prompt_dismissed: bool,
+    /// 是否已完成首次安装快速上手弹窗（旧版本升级时自动视为已完成，不打扰老用户）。
+    pub onboarding_completed: bool,
     /// 界面配色：`"light"` 或 `"dark"`。
     ///
     /// 存成 `String` 而不是 [`crate::ui::theme::Mode`] 有两个原因：
@@ -99,6 +103,8 @@ impl Default for Settings {
             low_battery_threshold: DEFAULT_LOW_BATTERY_THRESHOLD,
             notify_full_battery: false,
             close_mode: "ask".to_string(),
+            autostart_prompt_dismissed: false,
+            onboarding_completed: false,
             theme: "system".to_string(),
             language: crate::i18n::Language::System,
         }
@@ -115,6 +121,7 @@ impl Settings {
         // 现在只认 close_mode；close_to_tray 仅在文件里没出现 close_mode 时兜底换算。
         let mut legacy_close: Option<bool> = None;
         let mut saw_close_mode = false;
+        let mut saw_onboarding = false;
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
@@ -203,6 +210,21 @@ impl Settings {
                         "notify_full_battery={v} 不是布尔值（true/false），已忽略"
                     )),
                 },
+                "autostart_prompt_dismissed" => match parse_bool(v) {
+                    Some(b) => s.autostart_prompt_dismissed = b,
+                    None => warnings.push(format!(
+                        "autostart_prompt_dismissed={v} 不是布尔值（true/false），已忽略"
+                    )),
+                },
+                "onboarding_completed" => {
+                    saw_onboarding = true;
+                    match parse_bool(v) {
+                        Some(b) => s.onboarding_completed = b,
+                        None => warnings.push(format!(
+                            "onboarding_completed={v} 不是布尔值（true/false），已忽略"
+                        )),
+                    }
+                }
                 "close_to_tray" => match parse_bool(v) {
                     Some(b) => legacy_close = Some(b),
                     None => warnings.push(format!("close_to_tray={v} 不是布尔值，已忽略")),
@@ -288,6 +310,10 @@ impl Settings {
                 s.close_mode = if b { "minimize" } else { "quit" }.to_string();
             }
         }
+        // 老版本已有的 settings.ini 不含 onboarding_completed 字段，升级时不弹首次上手弹窗。
+        if !saw_onboarding {
+            s.onboarding_completed = true;
+        }
         (s, warnings)
     }
 
@@ -332,7 +358,17 @@ impl Settings {
             self.notify_full_battery
         ));
         s.push_str("# 关闭窗口动作：ask=每次询问，minimize=最小化到系统托盘，quit=直接退出。\n");
-        s.push_str(&format!("close_mode={}\n\n", self.close_mode));
+        s.push_str(&format!("close_mode={}\n", self.close_mode));
+        s.push_str("# 是否已关闭首页开机自启引导提示（true/false）。\n");
+        s.push_str(&format!(
+            "autostart_prompt_dismissed={}\n",
+            self.autostart_prompt_dismissed
+        ));
+        s.push_str("# 是否已完成首次安装快速上手引导（true/false）。\n");
+        s.push_str(&format!(
+            "onboarding_completed={}\n\n",
+            self.onboarding_completed
+        ));
         s.push_str("# 界面配色：system（默认，跟随系统深浅色）/ light（浅色）/ dark（深色）。\n");
         s.push_str("# 程序里也能切换，切换后这里会被回写。\n");
         s.push_str(&format!("theme={}\n", self.theme));
@@ -731,5 +767,43 @@ mod preset_tests {
         assert_eq!(fallback.taskbar_hidden.len(), 1);
         assert_eq!(fallback.device_low_threshold("0123456789abcdef"), None);
         assert_eq!(warnings.len(), 3);
+    }
+
+    #[test]
+    fn autostart_prompt_dismissed_setting_roundtrip() {
+        let mut cfg = Settings::default();
+        assert!(!cfg.autostart_prompt_dismissed);
+        cfg.autostart_prompt_dismissed = true;
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert!(loaded.autostart_prompt_dismissed);
+
+        let (fallback, warnings) = Settings::parse_collect("autostart_prompt_dismissed=invalid");
+        assert!(!fallback.autostart_prompt_dismissed);
+        assert!(fallback.onboarding_completed);
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn onboarding_completed_distinguishes_fresh_install_from_legacy_upgrade() {
+        // 全新安装默认未完成引导，写出默认配置后再读回依然保持未完成直到用户确认。
+        let fresh = Settings::default();
+        assert!(!fresh.onboarding_completed);
+        let (reloaded_fresh, warnings) = Settings::parse_collect(&fresh.to_text());
+        assert!(warnings.is_empty());
+        assert!(!reloaded_fresh.onboarding_completed);
+
+        // 老用户已有的配置文件不含 onboarding_completed 字段，升级自动跳过首次大窗。
+        let (legacy, warnings) = Settings::parse_collect("theme=dark\nclose_mode=minimize\n");
+        assert!(warnings.is_empty());
+        assert!(legacy.onboarding_completed);
+
+        let done = Settings {
+            onboarding_completed: true,
+            ..Settings::default()
+        };
+        let (reloaded_done, warnings) = Settings::parse_collect(&done.to_text());
+        assert!(warnings.is_empty());
+        assert!(reloaded_done.onboarding_completed);
     }
 }

@@ -96,7 +96,7 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
     }
 
     if env.store.busy() && !matches!(a, Act::None | Act::Nav(_) | Act::SettingsSection(_)
-        | Act::OpenStore | Act::CancelUpdate | Act::CloseUpdateDialog | Act::DismissUpdate) {
+        | Act::OpenStore | Act::CancelUpdate | Act::CloseUpdateDialog | Act::DismissUpdate | Act::DismissAutoStartPrompt | Act::SkipOnboarding) {
         env.say(crate::ui::feedback::text("正在准备或安装更新，请稍候。", "An update is being prepared or installed. Please wait."));
         return;
     }
@@ -572,6 +572,86 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
         Act::DismissUpdate => {
             env.canvas.with_ui_mut(|ui| ui.show_update_dialog = false);
             env.store.controller.dismiss();
+            env.canvas.repaint_now();
+        }
+        Act::EnableAutoStartPrompt => {
+            if !env.submit(Cmd::AutoStart(true)) {
+                env.say(crate::tr!("✘ 当前有其他设置正在处理，开机自启暂未修改，请稍后再试"));
+                return;
+            }
+            let _ = env.set_cfg(|c| c.autostart_prompt_dismissed = true);
+            env.canvas.repaint_now();
+        }
+        Act::DismissAutoStartPrompt => {
+            let _ = env.set_cfg(|c| c.autostart_prompt_dismissed = true);
+            env.canvas.repaint_now();
+        }
+        Act::ToggleOnboardingAutoStart => {
+            env.canvas.with_ui_mut(|u| u.onboarding.autostart = !u.onboarding.autostart);
+            env.canvas.repaint_now();
+        }
+        Act::ToggleOnboardingMinimize => {
+            env.canvas.with_ui_mut(|u| {
+                u.onboarding.minimize_on_close = !u.onboarding.minimize_on_close;
+            });
+            env.canvas.repaint_now();
+        }
+        Act::SelectOnboardingDisplay(mode) => {
+            env.canvas.with_ui_mut(|u| u.onboarding.display = mode);
+            env.canvas.repaint_now();
+        }
+        Act::ApplyOnboarding => {
+            use crate::settings::TaskbarPosition;
+            use crate::ui::widget::OnboardingDisplay;
+            let draft = env.canvas.with_ui(|u| u.onboarding);
+            let tray_on = matches!(draft.display, OnboardingDisplay::TrayOnly);
+            if env
+                .set_cfg(|c| {
+                    c.onboarding_completed = true;
+                    c.autostart_prompt_dismissed = true;
+                    c.close_mode = if draft.minimize_on_close {
+                        "minimize".to_string()
+                    } else {
+                        "ask".to_string()
+                    };
+                    match draft.display {
+                        OnboardingDisplay::TaskbarRight => {
+                            c.taskbar_widget_enabled = true;
+                            c.taskbar_widget_position = TaskbarPosition::Right;
+                            c.tray_enabled = false;
+                        }
+                        OnboardingDisplay::TaskbarLeft => {
+                            c.taskbar_widget_enabled = true;
+                            c.taskbar_widget_position = TaskbarPosition::Left;
+                            c.tray_enabled = false;
+                        }
+                        OnboardingDisplay::TrayOnly => {
+                            c.taskbar_widget_enabled = false;
+                            c.tray_enabled = true;
+                        }
+                    }
+                })
+                .is_err()
+            {
+                return;
+            }
+            env.tray.set_visibility(tray_on);
+            env.canvas.with_ui_mut(|u| u.show_onboarding_dialog = false);
+            if draft.autostart {
+                if !env.submit(Cmd::AutoStart(true)) {
+                    env.say(crate::tr!("✘ 当前有其他设置正在处理，开机自启暂未修改，请稍后再试"));
+                }
+            } else {
+                env.say(crate::tr!("✔ 常用设置已应用"));
+            }
+            env.canvas.repaint_now();
+        }
+        Act::SkipOnboarding => {
+            let _ = env.set_cfg(|c| {
+                c.onboarding_completed = true;
+                c.autostart_prompt_dismissed = true;
+            });
+            env.canvas.with_ui_mut(|u| u.show_onboarding_dialog = false);
             env.canvas.repaint_now();
         }
         Act::CancelUpdate => {
@@ -1161,6 +1241,8 @@ pub(super) fn toggle_pref(env: &UiEnv, p: Pref) {
             let on = lock_shared(env.shared).autostart_on();
             if !env.submit(Cmd::AutoStart(!on)) {
                 env.say(crate::tr!("✘ 当前有其他设置正在处理，开机自启暂未修改，请稍后再试"));
+            } else if !env.cfg().autostart_prompt_dismissed {
+                let _ = env.set_cfg(|c| c.autostart_prompt_dismissed = true);
             }
         }
         Pref::FullEffect => {

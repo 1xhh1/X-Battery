@@ -244,6 +244,16 @@ pub enum Act {
     RestartUpdatedApp,
     CloseUpdateDialog,
     DismissUpdate,
+    /// 首页引导条：一键开启开机自启。
+    EnableAutoStartPrompt,
+    /// 首页引导条：暂不开启（以后不再提示）。
+    DismissAutoStartPrompt,
+    /// 首次安装快速上手弹窗交互。
+    ToggleOnboardingAutoStart,
+    ToggleOnboardingMinimize,
+    SelectOnboardingDisplay(OnboardingDisplay),
+    ApplyOnboarding,
+    SkipOnboarding,
     CancelUpdate,
     ExitToStoreUpdate,
     ReviewStore,
@@ -272,6 +282,33 @@ pub enum Act {
 }
 
 /// 关闭窗口对话框里的单选项。
+/// 首次安装快速上手弹窗里的电量显示位置选项。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum OnboardingDisplay {
+    #[default]
+    TaskbarRight,
+    TaskbarLeft,
+    TrayOnly,
+}
+
+/// 首次安装快速上手弹窗中的临时配置草稿（点击「应用并开始使用」后一次性落盘）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OnboardingDraft {
+    pub autostart: bool,
+    pub minimize_on_close: bool,
+    pub display: OnboardingDisplay,
+}
+
+impl Default for OnboardingDraft {
+    fn default() -> Self {
+        Self {
+            autostart: true,
+            minimize_on_close: true,
+            display: OnboardingDisplay::TaskbarRight,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CloseChoice {
     /// 最小化到系统托盘
@@ -493,6 +530,10 @@ pub struct Ui {
     /// 是否弹出「关闭窗口」确认对话框。
     pub show_close_dialog: bool,
     pub show_update_dialog: bool,
+    /// 是否弹出首次安装「快速上手」配置弹窗。
+    pub show_onboarding_dialog: bool,
+    /// 首次安装快速上手弹窗里的当前勾选项草稿。
+    pub onboarding: OnboardingDraft,
     /// 关闭对话框里的单选项。
     pub close_choice: CloseChoice,
     /// 关闭对话框里的「记住我的选择」复选框。
@@ -568,6 +609,8 @@ impl Default for Ui {
             hover_btn: None,
             show_close_dialog: false,
             show_update_dialog: false,
+            show_onboarding_dialog: false,
+            onboarding: OnboardingDraft::default(),
             close_choice: CloseChoice::Minimize,
             close_remember: false,
             locked: false,
@@ -583,7 +626,7 @@ impl Ui {
 
     pub fn can_prompt_update(&self, main_active: bool) -> bool {
         main_active && self.page == Page::Home && !self.show_close_dialog
-            && !self.show_update_dialog && self.focus.is_none()
+            && !self.show_update_dialog && !self.show_onboarding_dialog && self.focus.is_none()
             && self.open_drop.is_none() && self.pressed.is_none() && self.device_drag.is_none()
     }
 
@@ -876,7 +919,7 @@ impl Ui {
 
     pub fn hit(&self, x: f32, y: f32, scroll: f32) -> Option<Act> {
         // 关闭确认模态对话框优先独占所有交互
-        if self.show_close_dialog || self.show_update_dialog {
+        if self.show_close_dialog || self.show_update_dialog || self.show_onboarding_dialog {
             for h in self.dialog_hots.iter().rev() {
                 if h.rect.contains(x, y) {
                     return Some(h.act);
@@ -927,7 +970,7 @@ impl Ui {
     /// 返回是否需要重绘。滚动量夹在 `[0, content_h - view_h]` ——
     /// 不夹的话能滚出一片空白，看起来像程序没画完。
     pub fn wheel(&mut self, delta_ticks: f32, view_h: f32) -> bool {
-        if self.show_update_dialog { return false; }
+        if self.show_update_dialog || self.show_onboarding_dialog { return false; }
         let p = self.page;
         let max = (self.content_h(p) - view_h).max(0.0);
         let s = self.scroll_mut(p);
@@ -1227,6 +1270,19 @@ mod drag_tests {
     }
 
     #[test]
+    fn onboarding_dialog_blocks_background_clicks_scroll_and_update_prompt() {
+        let mut ui = Ui { show_onboarding_dialog: true, ..Default::default() };
+        assert!(ui.onboarding.autostart);
+        assert!(ui.onboarding.minimize_on_close);
+        assert_eq!(ui.onboarding.display, OnboardingDisplay::TaskbarRight);
+        assert!(!ui.can_prompt_update(true));
+        ui.dialog_hot(R::new(120.0, 200.0, 140.0, 34.0), Act::ApplyOnboarding);
+        assert_eq!(ui.hit(150.0, 215.0, 500.0), Some(Act::ApplyOnboarding));
+        assert_eq!(ui.hit(10.0, 10.0, 500.0), Some(Act::None));
+        assert!(!ui.wheel(-1.0, 100.0));
+    }
+
+    #[test]
     fn initial_single_device_stays_on_home_all_devices_page() {
         let mut ui = Ui::default();
         ui.sync_devices(&readings(&["mouse"]));
@@ -1248,7 +1304,7 @@ mod drag_tests {
     #[test]
     fn update_and_review_actions_work_without_a_device() {
         for action in [Act::CheckUpdate, Act::UpdateNow, Act::RestartUpdatedApp,
-            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::ExitToStoreUpdate, Act::ReviewStore] {
+            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::EnableAutoStartPrompt, Act::DismissAutoStartPrompt, Act::ToggleOnboardingAutoStart, Act::ToggleOnboardingMinimize, Act::SelectOnboardingDisplay(OnboardingDisplay::TaskbarRight), Act::ApplyOnboarding, Act::SkipOnboarding, Act::ExitToStoreUpdate, Act::ReviewStore] {
             assert!(!action.needs_device());
         }
     }

@@ -206,6 +206,85 @@ fn home_device_card(
     );
 }
 
+/// 首页是否应展示「开启开机自启」轻量引导条。
+///
+/// 仅在用户未关闭过该提示、当前明确处于 `Disabled`（不含首帧 `Unknown`、用户已在系统设置禁用或组策略禁用）
+/// 且未与商店更新卡片同时出现时展示，确保不闪烁、不打扰。
+fn should_show_autostart_prompt(
+    dismissed: bool,
+    state: crate::autostart::AutoStartState,
+    showing_update: bool,
+) -> bool {
+    !dismissed
+        && !showing_update
+        && state == crate::autostart::AutoStartState::Disabled
+}
+
+/// 绘制首页轻量「开启开机自启」引导卡片（窄窗自动换行，不裁切文字）。
+fn autostart_prompt_card(p: &mut Painter, ui: &mut Ui, area: R) -> f32 {
+    let t = p.t;
+    let title = crate::tr!("开启开机自启");
+    let desc = crate::tr!("开机后自动在后台常驻，随时在任务栏查看外设电量。");
+    let enable_label = crate::tr!("开启自启");
+    let dismiss_label = crate::tr!("暂不开启");
+
+    let enable_w = (p.measure(enable_label, 12.5, true).0 + 28.0).max(84.0);
+    let dismiss_w = (p.measure(dismiss_label, 12.5, false).0 + 24.0).max(76.0);
+    let btns_w = enable_w + dismiss_w + 10.0;
+    let inline = area.w - 36.0 - btns_w >= 260.0;
+
+    let card_h = if inline { 68.0 } else { 112.0 };
+    let card = R::new(area.x, area.y, area.w, card_h);
+    p.card(card, 12.0, t.card, t.border);
+
+    if inline {
+        let text_w = (card.w - 36.0 - btns_w - 16.0).max(120.0);
+        p.text(
+            title,
+            R::new(card.x + 18.0, card.y + 13.0, text_w, 22.0),
+            13.5,
+            true,
+            t.text,
+            Align::Left,
+        );
+        p.text(
+            desc,
+            R::new(card.x + 18.0, card.y + 37.0, text_w, 18.0),
+            12.0,
+            false,
+            t.text2,
+            Align::Left,
+        );
+        let btn_y = card.y + (card_h - 32.0) * 0.5;
+        let enable_r = R::new(card.right() - 18.0 - enable_w, btn_y, enable_w, 32.0);
+        let dismiss_r = R::new(enable_r.x - 10.0 - dismiss_w, btn_y, dismiss_w, 32.0);
+        button(p, ui, dismiss_r, dismiss_label, false, Act::DismissAutoStartPrompt);
+        button(p, ui, enable_r, enable_label, true, Act::EnableAutoStartPrompt);
+    } else {
+        let text_w = (card.w - 36.0).max(120.0);
+        p.text(
+            title,
+            R::new(card.x + 18.0, card.y + 13.0, text_w, 22.0),
+            13.5,
+            true,
+            t.text,
+            Align::Left,
+        );
+        p.text_wrap(
+            desc,
+            R::new(card.x + 18.0, card.y + 37.0, text_w, 30.0),
+            12.0,
+            t.text2,
+        );
+        let btn_y = card.bottom() - 42.0;
+        let enable_r = R::new(card.x + 18.0, btn_y, enable_w, 30.0);
+        let dismiss_r = R::new(enable_r.right() + 10.0, btn_y, dismiss_w, 30.0);
+        button(p, ui, enable_r, enable_label, true, Act::EnableAutoStartPrompt);
+        button(p, ui, dismiss_r, dismiss_label, false, Act::DismissAutoStartPrompt);
+    }
+    card_h
+}
+
 /// 首页仅展示设备读数，点击进入该设备的详情。
 pub(super) fn home(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mut Cursor) {
     let t = p.t;
@@ -219,8 +298,15 @@ pub(super) fn home(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mut C
         Align::Left,
     );
     c.y += 25.0;
-    if ui.show_home_update(&d.store) {
+    let showing_update = ui.show_home_update(&d.store);
+    if showing_update {
         c.y += crate::ui::store_updates::card(p, ui, &d.store, R::new(c.x, c.y, c.w, 0.0), true) + 18.0;
+    } else if should_show_autostart_prompt(
+        d.cfg.autostart_prompt_dismissed,
+        d.autostart_state,
+        showing_update,
+    ) {
+        c.y += autostart_prompt_card(p, ui, R::new(c.x, c.y, c.w, 0.0)) + 16.0;
     }
     if d.readings.is_empty() {
         p.text(
@@ -1090,6 +1176,23 @@ mod battery_chart_tests {
         assert_eq!(geometry.segments[0].curve.len(), 3);
         assert!(geometry.segments[0].area.is_empty());
         assert!(geometry.bands.is_empty());
+    }
+
+    #[test]
+    fn autostart_prompt_visibility_respects_state_dismissal_and_update_banner() {
+        use crate::autostart::AutoStartState as S;
+        assert!(super::should_show_autostart_prompt(false, S::Disabled, false));
+        assert!(!super::should_show_autostart_prompt(true, S::Disabled, false));
+        assert!(!super::should_show_autostart_prompt(false, S::Disabled, true));
+        for state in [
+            S::Unknown,
+            S::Enabled,
+            S::EnabledByPolicy,
+            S::DisabledByUser,
+            S::DisabledByPolicy,
+        ] {
+            assert!(!super::should_show_autostart_prompt(false, state, false));
+        }
     }
 }
 

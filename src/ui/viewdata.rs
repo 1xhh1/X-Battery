@@ -27,6 +27,8 @@ pub struct Data<'a> {
     pub autostart_text: &'a str,
     /// 开机自启是否打开（开关状态，不能靠文案反推）。
     pub autostart_on: bool,
+    /// 开机自启的精确状态（用于判断首页是否需要展示首次开启引导）。
+    pub autostart_state: crate::autostart::AutoStartState,
     /// 当前是否为 MSIX 版，是否可显示 Windows 原生通知设置。
     pub native_notifications_supported: bool,
     /// 版本号（侧栏底部）。

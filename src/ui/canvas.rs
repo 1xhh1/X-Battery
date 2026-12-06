@@ -411,7 +411,7 @@ pub fn draw_frame(
     );
 
     // ⑤ 模态弹窗（若有）
-    if ui.show_close_dialog || ui.show_update_dialog {
+    if ui.show_close_dialog || ui.show_update_dialog || ui.show_onboarding_dialog {
         inner.paint(
             fonts,
             theme,
@@ -422,8 +422,10 @@ pub fn draw_frame(
             |p: &mut Painter| {
                 if ui.show_close_dialog {
                     pages::draw_close_dialog(p, ui, a.view_w, a.view_h);
-                } else {
+                } else if ui.show_update_dialog {
                     crate::ui::store_updates::dialog(p, ui, a.view_w, a.view_h);
+                } else {
+                    pages::draw_onboarding_dialog(p, ui, a.view_w, a.view_h);
                 }
             },
         );
@@ -1354,6 +1356,20 @@ unsafe extern "system" fn wnd_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize)
                     }
                     return 0;
                 }
+                if c.ui.borrow().show_onboarding_dialog
+                    && !c.ui.borrow().show_close_dialog
+                    && !c.ui.borrow().show_update_dialog
+                {
+                    if wp == VK_ESCAPE || wp == VK_RETURN {
+                        c.acts.borrow_mut().push(if wp == VK_ESCAPE {
+                            Act::SkipOnboarding
+                        } else {
+                            Act::ApplyOnboarding
+                        });
+                        (c.damage)();
+                    }
+                    return 0;
+                }
                 let mut changed = false;
                 match wp {
                     VK_BACK => changed = c.ui.borrow_mut().backspace(),
@@ -1511,7 +1527,7 @@ mod animation_tests {
                     discovery_pending: false,
                     selected: Some(&readings[0]), state: None, ident: None, link_mode: "",
                     status: String::new(), plot: None, estimate: &estimate, rows: 0,
-                    cfg: &cfg, autostart_text: "", autostart_on: false,
+                    cfg: &cfg, autostart_text: "", autostart_on: false, autostart_state: crate::autostart::AutoStartState::Unknown,
                     native_notifications_supported: false, version: "test",
                     readings: &readings, audio: &audio, basic: None,
                     store: crate::store::View {
@@ -1782,7 +1798,7 @@ mod animation_tests {
                 discovery_pending: false,
                 selected: Some(&readings[1]), state: None, ident: None, link_mode: "",
                 status: String::new(), plot: None, estimate: &estimate, rows: 0,
-                cfg: &cfg, autostart_text: "", autostart_on: false,
+                cfg: &cfg, autostart_text: "", autostart_on: false, autostart_state: crate::autostart::AutoStartState::Unknown,
                 native_notifications_supported: false, version: "test",
                 readings: &readings, audio: &audio, basic: None,
                 store: crate::store::View {

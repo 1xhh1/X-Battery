@@ -305,7 +305,7 @@ pub(crate) use palette::draw_palette;
 use perf::{known_state, perf};
 pub(crate) use perf::placeholder_state;
 use settings::settings;
-pub use settings::{draw_close_dialog, settings_header};
+pub use settings::{draw_close_dialog, draw_onboarding_dialog, settings_header};
 
 // ───────────────────────── 导航 ─────────────────────────
 
