@@ -265,25 +265,71 @@ impl CmdResult {
     }
 }
 
-/// 低于这个电量提醒一次。
-const LOW_ALERT_PCT: u8 = 20;
-/// 回充到这个电量以上才重新允许提醒 —— 否则在 20% 附近上下抖动会反复弹。
-const LOW_ALERT_REARM_PCT: u8 = 25;
-
 /// 低电量提醒的判据（纯函数，便于测）。
 ///
 /// `armed` 是「还没提醒过」的闸门：跌到阈值以下提醒一次后关闸，回充到
-/// `LOW_ALERT_REARM_PCT` 以上、或者开始充电，才重新上膛。
-fn low_battery_alert(level: u8, charging: bool, armed: &mut bool) -> bool {
-    if charging || level > LOW_ALERT_REARM_PCT {
+/// `threshold + 5` 以上、或者开始充电，才重新上膛。
+fn low_battery_alert_with_threshold(
+    level: u8,
+    charging: bool,
+    threshold: u8,
+    armed: &mut bool,
+) -> bool {
+    let rearm = threshold.saturating_add(5).min(95);
+    if charging || level > rearm {
         *armed = true;
         return false;
     }
-    if level > LOW_ALERT_PCT || !*armed {
+    if level > threshold || !*armed {
         return false;
     }
     *armed = false;
     true
+}
+
+/// 充满电提醒三态闸门：防止启动时插着满电设备误报，也防止 99%↔100% 涓流抖动重复提醒。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum FullAlertState {
+    #[default]
+    Idle,
+    Armed,
+    Fired,
+}
+
+fn full_battery_alert(level: u8, charging: bool, state: &mut FullAlertState) -> bool {
+    match *state {
+        FullAlertState::Idle => {
+            if charging && level < 100 {
+                *state = FullAlertState::Armed;
+            }
+            false
+        }
+        FullAlertState::Armed => {
+            if level >= 100 {
+                // 部分设备（如 8BitDo / MCHOSE A5）充满瞬间直接报 100% + charging=false，
+                // 只要前序已确认处于充电中（Armed），到达 100% 即视为充满完成。
+                *state = FullAlertState::Fired;
+                true
+            } else if !charging {
+                *state = FullAlertState::Idle;
+                false
+            } else {
+                false
+            }
+        }
+        FullAlertState::Fired => {
+            // 96–100% 区间保留 Fired，防止插线涓流补电（100%→99% 停充→99% 补电→100%）重复提醒；
+            // 仅在电量降至 ≤95%（或外层检测到明确断连）时才重置闸门。
+            if level <= 95 {
+                *state = if charging {
+                    FullAlertState::Armed
+                } else {
+                    FullAlertState::Idle
+                };
+            }
+            false
+        }
+    }
 }
 
 fn persist_device_reorder(shared: &mut Shared, displayed: &[String], from: usize, to: usize) {
@@ -334,11 +380,49 @@ fn reordered_device_keys(
     Some(order)
 }
 
-fn low_battery_reading(reading: &crate::device::DeviceReading, armed: &mut bool) -> Option<u8> {
+fn low_battery_reading_with_threshold(
+    reading: &crate::device::DeviceReading,
+    threshold: u8,
+    armed: &mut bool,
+) -> Option<u8> {
     if reading.quality != crate::device::ReadingQuality::Live
-        || reading.battery.as_ref().is_some_and(|b| b.approximate) { return None; }
+        || reading.battery.as_ref().is_some_and(|b| b.approximate)
+    {
+        return None;
+    }
     let percent = reading.percent()?;
-    low_battery_alert(percent, reading.is_charging(), armed).then_some(percent)
+    low_battery_alert_with_threshold(percent, reading.is_charging(), threshold, armed)
+        .then_some(percent)
+}
+
+#[cfg(test)]
+fn low_battery_reading(reading: &crate::device::DeviceReading, armed: &mut bool) -> Option<u8> {
+    low_battery_reading_with_threshold(
+        reading,
+        crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD,
+        armed,
+    )
+}
+
+fn full_battery_reading(
+    reading: &crate::device::DeviceReading,
+    state: &mut FullAlertState,
+) -> bool {
+    // 明确断连时立即重置闸门，避免旧的 Armed/Fired 状态跨拔插残留；
+    // 在线但暂时缺有效读数（Cached/Stale）时保留当前状态。
+    if !reading.connected && !reading.is_discovering() {
+        *state = FullAlertState::Idle;
+        return false;
+    }
+    if reading.quality != crate::device::ReadingQuality::Live
+        || reading.battery.as_ref().is_some_and(|b| b.approximate)
+    {
+        return false;
+    }
+    let Some(percent) = reading.percent() else {
+        return false;
+    };
+    full_battery_alert(percent, reading.is_charging(), state)
 }
 
 #[derive(Clone)]
@@ -348,6 +432,7 @@ struct DeviceSnapshot {
     ident: proto::Identity,
     link: Option<hid::Link>,
     full_at: std::time::Instant,
+    detail_loaded: bool,
     basic: Option<crate::backends::Snapshot>,
     basic_status: Option<crate::backends::status::Status>,
     battery_at: Option<std::time::Instant>,
@@ -531,6 +616,7 @@ fn rog_record(link: &hid::Link, outcome: &FetchOutcome, previous: Option<&Device
         battery_at: outcome.snapshot.taken,
         full_at: if configuration.is_some() { std::time::Instant::now() }
             else { same.map(|device| device.full_at).unwrap_or_else(std::time::Instant::now) },
+        detail_loaded: configuration.is_some() || same.is_some_and(|device| device.detail_loaded),
     })
 }
 
@@ -828,6 +914,11 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
         let full_at = if battery_only {
             previous.map(|previous| previous.full_at).unwrap_or(now)
         } else { now };
+        let detail_loaded = if battery_only {
+            previous.is_some_and(|previous| previous.detail_loaded)
+        } else {
+            true
+        };
         let mut status = previous.and_then(|device| device.basic_status.clone()).unwrap_or_default();
         status.observe_sample(Some(snapshot.connected), snapshot.battery.as_ref(), snapshot.battery_at,
             now, backend.sample_lifetime());
@@ -860,7 +951,7 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
             });
         shared.devices.insert(key, DeviceSnapshot { reading, ident, state: None, link,
             battery_at: status.measured_at,
-            full_at, basic: Some(snapshot), basic_status: Some(status) });
+            full_at, detail_loaded, basic: Some(snapshot), basic_status: Some(status) });
     }
     shared.rebuild_readings();
 }
@@ -905,6 +996,8 @@ struct Shared {
     last_ok_at: Option<std::time::Instant>,
     /// 低电量提醒的闸门：`true` = 还没提醒过。
     low_alert_armed: std::collections::BTreeMap<String, bool>,
+    /// 充满电提醒的三态闸门。
+    full_alert_state: std::collections::BTreeMap<String, FullAlertState>,
     /// 当前设备的族（鼠标/耳机/键盘），提示语按它说话。
     device_family: crate::device::DeviceFamily,
     /// 设备列表与当前详情独立更新。
@@ -1032,6 +1125,7 @@ impl Shared {
                         ident,
                         link: None,
                         full_at: now,
+                        detail_loaded: true,
                         basic,
                         basic_status: None,
                         battery_at: Some(now),
@@ -1148,6 +1242,7 @@ impl Shared {
             quick: None,
             last_ok_at: None,
             low_alert_armed: Default::default(),
+            full_alert_state: Default::default(),
             device_family: crate::device::DeviceFamily::Unknown,
             readings: Vec::new(),
             write_gen: 0,
@@ -1184,6 +1279,12 @@ impl Shared {
             }
         }
         self.key_aliases.insert(old.to_string(), new.to_string());
+        if let Some(armed) = self.low_alert_armed.remove(old) {
+            self.low_alert_armed.entry(new.into()).or_insert(armed);
+        }
+        if let Some(full_state) = self.full_alert_state.remove(old) {
+            self.full_alert_state.entry(new.into()).or_insert(full_state);
+        }
         for selected in [&mut self.active_key, &mut self.primary_key, &mut self.detail_key] {
             if selected.as_deref() == Some(old) {
                 *selected = Some(new.to_string());
@@ -1194,6 +1295,16 @@ impl Shared {
             self.cfg.tray_device = Some(new.to_string());
         }
         let mut changed = tray_changed;
+        if self.cfg.taskbar_hidden.remove(&old.to_ascii_lowercase()) {
+            self.cfg.taskbar_hidden.insert(new.to_ascii_lowercase());
+            changed = true;
+        }
+        let old_low_key = old.to_ascii_lowercase();
+        let new_low_key = new.to_ascii_lowercase();
+        if let Some(threshold) = self.cfg.device_low_threshold.remove(&old_low_key) {
+            self.cfg.device_low_threshold.entry(new_low_key).or_insert(threshold);
+            changed = true;
+        }
         let mut order = self.cfg.device_order.clone();
         for key in &mut order {
             if key == old { *key = new.to_string(); changed = true; }
@@ -1278,10 +1389,13 @@ fn popup_dpi_states(shared: &Shared) -> BTreeMap<String, crate::ui::tray_popup::
                 };
                 let disabled = if value_control { stages.iter().filter(|stage| !basic.dpi.values.contains(&stage.value))
                     .map(|stage|stage.index).collect() } else { Vec::new() };
+                let loading = !device.detail_loaded
+                    && basic.connected
+                    && crate::backends::has_configuration(basic.target.backend);
                 return Some((key.clone(), crate::ui::tray_popup::DpiState { stages, active,
                     current: basic.dpi.current, current_y: basic.dpi.current_y,
                     stage_y:if value_control {BTreeMap::new()} else {basic.dpi.stage_y.clone()},context: basic.dpi.stage_context(),
-                    custom, disabled, value_control, writable: basic.connected &&
+                    custom, loading, disabled, value_control, writable: basic.connected &&
                         if !value_control { basic.dpi.stage_writable } else { basic.dpi.writable
                             && (!custom || basic.dpi.write_effect.is_some()) } }));
             }
@@ -1299,6 +1413,7 @@ fn popup_dpi_states(shared: &Shared) -> BTreeMap<String, crate::ui::tray_popup::
                     writable: true,
                     value_control: false,
                     custom: false,
+                    loading: false,
                     disabled: Vec::new(),
                 },
             ))
@@ -1313,12 +1428,14 @@ fn taskbar_strip_content(
     let items = readings
         .iter()
         .filter(|reading| {
-            reading.display_percent().is_some() || reading.coarse_level().is_some()
+            cfg.device_in_taskbar(&reading.key)
+                && (reading.display_percent().is_some() || reading.coarse_level().is_some())
         })
         .map(|reading| crate::taskbar_widget::StripItem {
             level: reading.display_percent(),
             charging: reading.is_charging(),
             kind: cfg.device_kind(reading),
+            low_threshold: cfg.low_battery_threshold_for(&reading.key),
         })
         .collect::<Vec<_>>();
     Some(if items.is_empty() {
@@ -2641,6 +2758,25 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         Action::ReorderDevices(displayed, from, to) => {
                             persist_device_reorder(&mut lock_shared(&shared_e), &displayed, from, to);
                         }
+                        Action::OpenDevice(key) => {
+                            popup_events.hide();
+                            canvas.with_ui_mut(|u| {
+                                u.select_device(&key);
+                                u.page = Page::Battery;
+                                u.initial_route_done = true;
+                            });
+                            {
+                                let mut shared = lock_shared(&shared_e);
+                                shared.active_key = Some(key);
+                                shared.want_full = true;
+                            }
+                            signal_e.request_refresh();
+                            unsafe {
+                                win32::ShowWindow(hwnd, 9);
+                                win32::SetForegroundWindow(hwnd);
+                            }
+                            canvas.repaint_now();
+                        }
                         Action::Settings | Action::Main => {
                             popup_events.hide();
                             match action {
@@ -2716,12 +2852,20 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                     }
                     tray.sync(&s.readings, &s.cfg);
                     let mut low_alerts = Vec::new();
+                    let mut full_alerts = Vec::new();
                     for reading in &readings {
                         let key = reading.key.clone();
                         let name = s.cfg.device_name(reading).to_string();
+                        let low_threshold = s.cfg.low_battery_threshold_for(&key);
                         let armed = s.low_alert_armed.entry(key.clone()).or_insert(true);
-                        if let Some(level) = low_battery_reading(reading, armed) {
-                            low_alerts.push((key, name, level));
+                        if let Some(level) =
+                            low_battery_reading_with_threshold(reading, low_threshold, armed)
+                        {
+                            low_alerts.push((key.clone(), name.clone(), level, low_threshold));
+                        }
+                        let full_state = s.full_alert_state.entry(key.clone()).or_default();
+                        if full_battery_reading(reading, full_state) {
+                            full_alerts.push((key, name));
                         }
                     }
                     if !low_alerts.is_empty() {
@@ -2730,6 +2874,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         });
                     }
                     let notify_low = s.cfg.notify_low_battery;
+                    let notify_full = s.cfg.notify_full_battery;
                     let (readings, cfg, dpi, generation) = (
                         s.readings.clone(),
                         s.cfg.clone(),
@@ -2749,15 +2894,27 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         cfg.taskbar_widget_position,
                     );
                     if notify_low && crate::notifications::supported() {
-                        for (key, name, level) in low_alerts {
+                        for (key, name, level, threshold) in low_alerts {
                             if let Err(error) = crate::notifications::show_low_battery(
                                 &key,
                                 &name,
                                 level,
-                                LOW_ALERT_PCT,
+                                threshold,
                             ) {
                                 crate::diagnostics::event_once(
                                     "low_battery_notification_failed",
+                                    &error,
+                                );
+                            }
+                        }
+                    }
+                    if notify_full && crate::notifications::supported() {
+                        for (key, name) in full_alerts {
+                            if let Err(error) =
+                                crate::notifications::show_full_battery(&key, &name)
+                            {
+                                crate::diagnostics::event_once(
+                                    "full_battery_notification_failed",
                                     &error,
                                 );
                             }
@@ -2808,6 +2965,10 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                 return Some(0);
             }
             if msg == TASKBAR_CALLBACK_MSG {
+                if wp == crate::taskbar_widget::CLICK_REPAINT {
+                    taskbar_strip.tick();
+                    return Some(0);
+                }
                 // A previous standard-tray click must not later toggle this popup.
                 clicks.set(TrayClicks::default());
                 win32::KillTimer(message_hwnd, CLICK_TIMER);

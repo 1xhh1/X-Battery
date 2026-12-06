@@ -166,6 +166,26 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                 }
             }
         }
+        Act::ToggleDeviceTaskbar => {
+            if let Some(key) = env.canvas.with_ui(|u| u.selected_device.clone()) {
+                let next = !env.cfg().device_in_taskbar(&key);
+                if env.set_cfg(|c| c.set_device_in_taskbar(&key, next)).is_err() {
+                    return;
+                }
+                env.say(if next {
+                    crate::ui::feedback::text(
+                        "✔ 已在任务栏电量条中显示此设备",
+                        "✔ Showing this device in the taskbar strip",
+                    )
+                } else {
+                    crate::ui::feedback::text(
+                        "✔ 已从任务栏电量条中隐藏此设备",
+                        "✔ Hidden from the taskbar battery strip",
+                    )
+                });
+                env.canvas.repaint_now();
+            }
+        }
         Act::None => {}
 
         Act::Nav(p) => {
@@ -251,6 +271,25 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
                     "✔ 任务栏电量条已切换至右侧",
                     "✔ Taskbar battery strip moved to right",
                 ),
+            });
+            env.canvas.repaint_now();
+        }
+
+        Act::SetLowBatteryThreshold(pct) => {
+            let clamped = pct.clamp(5, 50);
+            if env.set_cfg(|c| c.low_battery_threshold = clamped).is_err() {
+                return;
+            }
+            {
+                let mut s = lock_shared(env.shared);
+                let cfg = s.cfg.clone();
+                s.low_alert_armed
+                    .retain(|key, _| cfg.device_low_threshold(key).is_some());
+            }
+            env.say(if crate::i18n::english() {
+                format!("✔ Low battery threshold set to {clamped}%")
+            } else {
+                format!("✔ 低电量提醒阈值已设为 {clamped}%")
             });
             env.canvas.repaint_now();
         }
@@ -693,6 +732,33 @@ pub(super) fn pick_drop(env: &UiEnv, d: Drop, idx: usize) {
                 }
             }
         }
+        Drop::DeviceLowThreshold => {
+            if let Some(key) = env.canvas.with_ui(|u| u.selected_device.clone()) {
+                let threshold = (code > 0).then_some((code as u8).clamp(5, 50));
+                if env
+                    .set_cfg(|c| c.set_device_low_threshold(&key, threshold))
+                    .is_err()
+                {
+                    return;
+                }
+                lock_shared(env.shared).low_alert_armed.remove(&key);
+                env.say(match threshold {
+                    Some(pct) => {
+                        if crate::i18n::english() {
+                            format!("✔ Low battery threshold for this device set to {pct}%")
+                        } else {
+                            format!("✔ 此设备的低电量提醒阈值已设为 {pct}%")
+                        }
+                    }
+                    None => crate::ui::feedback::text(
+                        "✔ 此设备的低电量提醒阈值已恢复跟随全局",
+                        "✔ Device low battery threshold set to follow global default",
+                    )
+                    .to_string(),
+                });
+                env.canvas.repaint_now();
+            }
+        }
         Drop::Sleep => {
             env.submit(Cmd::Sleep(code as u8));
         }
@@ -1072,6 +1138,24 @@ pub(super) fn toggle_pref(env: &UiEnv, p: Pref) {
                     crate::tr!("关闭")
                 }
             ));
+        }
+        Pref::FullBatteryNotify => {
+            if !(env.notifications_supported)() {
+                return;
+            }
+            let on = !env.cfg().notify_full_battery;
+            if env.set_cfg(|c| c.notify_full_battery = on).is_err() { return; }
+            env.say(if crate::i18n::english() {
+                if on {
+                    "✔ Full battery notification enabled"
+                } else {
+                    "✔ Full battery notification disabled"
+                }
+            } else if on {
+                "✔ 充满电系统通知已开启"
+            } else {
+                "✔ 充满电系统通知已关闭"
+            });
         }
         Pref::AutoStart => {
             let on = lock_shared(env.shared).autostart_on();

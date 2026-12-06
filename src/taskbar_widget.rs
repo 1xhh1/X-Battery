@@ -38,9 +38,12 @@ const WM_DESTROY: u32 = 0x0002;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_DISPLAYCHANGE: u32 = 0x007e;
 const WM_MOUSEACTIVATE: u32 = 0x0021;
+const WM_MOUSEMOVE: u32 = 0x0200;
 const WM_LBUTTONDOWN: u32 = 0x0201;
 const WM_LBUTTONUP: u32 = 0x0202;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
+const WM_MOUSELEAVE: u32 = 0x02a3;
+const TME_LEAVE: u32 = 0x0000_0002;
 const CS_DBLCLKS: u32 = 0x0008;
 const WM_CANCELMODE: u32 = 0x001f;
 const WM_DPICHANGED: u32 = 0x02e0;
@@ -53,6 +56,7 @@ pub const CLICK_QUERY_OPEN: usize = 1;
 pub const CLICK_OPEN: usize = 2;
 pub const CLICK_CLOSE: usize = 3;
 pub const CLICK_OPEN_MAIN: usize = 4;
+pub const CLICK_REPAINT: usize = 5;
 
 #[derive(Clone, Copy, Default)]
 struct ClickGesture {
@@ -103,6 +107,15 @@ static NOTIFY_WINDOW: AtomicUsize = AtomicUsize::new(0);
 static CLICK_MESSAGE: AtomicU32 = AtomicU32::new(0);
 static CLASS_REGISTERED: AtomicU32 = AtomicU32::new(0);
 static REPAINT_REQUESTED: AtomicU32 = AtomicU32::new(0);
+static HOVERED: AtomicU32 = AtomicU32::new(0);
+
+#[repr(C)]
+struct TrackMouseEventInfo {
+    cb_size: u32,
+    dw_flags: u32,
+    hwnd_track: Handle,
+    dw_hover_time: u32,
+}
 
 type WndProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
 
@@ -193,6 +206,7 @@ extern "system" {
     fn IsWindowVisible(hwnd: Handle) -> i32;
     fn GetDpiForWindow(hwnd: Handle) -> u32;
     fn PostMessageW(hwnd: Handle, msg: u32, wp: usize, lp: isize) -> i32;
+    fn TrackMouseEvent(event: *mut TrackMouseEventInfo) -> i32;
     fn LoadCursorW(instance: Handle, cursor: *const u16) -> Handle;
     fn UpdateLayeredWindow(
         hwnd: Handle,
@@ -224,6 +238,7 @@ pub struct StripItem {
     pub level: Option<crate::device::BatteryPercent>,
     pub charging: bool,
     pub kind: crate::tray_prefs::TrayKind,
+    pub low_threshold: u8,
 }
 
 pub struct TaskbarWidget {
@@ -234,14 +249,42 @@ pub struct TaskbarWidget {
     position: Cell<crate::settings::TaskbarPosition>,
     content: RefCell<Option<StripContent>>,
     layout: RefCell<Option<(StripContent, bool, u32, render::Layout)>>,
-    rendered: Cell<Option<(usize, i32)>>,
+    rendered: Cell<Option<(usize, i32, bool)>>,
     rendered_size: Cell<(i32, i32)>,
     hide_ticks: Cell<u8>,
     last_pos: Cell<(i32, i32)>,
 }
 
+fn request_hover_repaint() {
+    REPAINT_REQUESTED.store(1, Ordering::Release);
+    let notify = NOTIFY_WINDOW.load(Ordering::Relaxed) as Handle;
+    let message = CLICK_MESSAGE.load(Ordering::Relaxed);
+    if !notify.is_null() && message != 0 {
+        unsafe { PostMessageW(notify, message, CLICK_REPAINT, 0) };
+    }
+}
+
 unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, wp: usize, lp: isize) -> isize {
     match msg {
+        WM_MOUSEMOVE => {
+            if HOVERED.swap(1, Ordering::AcqRel) == 0 {
+                let mut track = TrackMouseEventInfo {
+                    cb_size: core::mem::size_of::<TrackMouseEventInfo>() as u32,
+                    dw_flags: TME_LEAVE,
+                    hwnd_track: hwnd,
+                    dw_hover_time: 0,
+                };
+                unsafe { TrackMouseEvent(&mut track) };
+                request_hover_repaint();
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            if HOVERED.swap(0, Ordering::AcqRel) != 0 {
+                request_hover_repaint();
+            }
+            0
+        }
         WM_LBUTTONDOWN => {
             let notify = NOTIFY_WINDOW.load(Ordering::Relaxed) as Handle;
             let message = CLICK_MESSAGE.load(Ordering::Relaxed);
@@ -316,6 +359,9 @@ unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, wp: usize, lp: isi
                 gesture.cancel(hwnd as usize);
                 cell.set(gesture);
             });
+            if HOVERED.swap(0, Ordering::AcqRel) != 0 && msg == WM_CANCELMODE {
+                request_hover_repaint();
+            }
             if msg == WM_CANCELMODE && unsafe { GetCapture() } == hwnd { unsafe { ReleaseCapture(); } }
             0
         }
@@ -355,6 +401,7 @@ impl TaskbarWidget {
             unsafe { ShowWindow(hwnd, 0) };
         }
         self.hide_ticks.set(0);
+        HOVERED.store(0, Ordering::Release);
         self.rendered.set(None);
         self.rendered_size.set((0, 0));
         self.last_pos.set((i32::MIN, i32::MIN));
@@ -589,11 +636,12 @@ impl TaskbarWidget {
             return;
         }
         let height = bar.bottom - bar.top;
-        let render_key = (visible, height);
+        let hovered = HOVERED.load(Ordering::Acquire) != 0;
+        let render_key = (visible, height, hovered);
         let needs_repaint =
             !was_visible || invalidated || self.rendered.get() != Some(render_key);
         let raster = if needs_repaint {
-            let Some(raster) = measured.raster(visible, height) else {
+            let Some(raster) = measured.raster(visible, height, hovered) else {
                 self.hide_now(hwnd);
                 return;
             };
@@ -1020,11 +1068,15 @@ mod tests {
                 level: Some(crate::device::BatteryPercent { value: 50, approximate: false }),
                 charging: false,
                 kind: crate::tray_prefs::TrayKind::Mouse,
+                low_threshold: crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD,
             }],
             empty_label: None,
         });
         assert!(widget.host_available(), "fake host must pass the original availability checks");
-        let empty = StripContent { items: Vec::new(), empty_label: Some("No devices".into()) };
+        let empty = StripContent {
+            items: Vec::new(),
+            empty_label: Some("No devices".into()),
+        };
         assert!(render::Layout::new(&empty, true, 1.0).is_some());
         *widget.content.borrow_mut() = Some(empty);
         assert!(widget.host_available(), "a renderable empty placeholder must remain a background entry point");

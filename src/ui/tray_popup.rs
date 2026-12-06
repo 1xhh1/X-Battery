@@ -30,6 +30,7 @@ const DRAG_LIFT_MS: f32 = 120.0;
 const DRAG_REFLOW_MS: f32 = 150.0;
 const DPI_PANEL_HEIGHT: f32 = 84.0;
 const AUDIO_PANEL_HEIGHT: f32 = 152.0;
+const DETAILS_PANEL_HEIGHT: f32 = 48.0;
 const ACCORDION_COLLAPSE_MS: f32 = 190.0;
 const ACCORDION_EXPAND_MS: f32 = 210.0;
 
@@ -39,6 +40,7 @@ pub enum Action {
     Settings,
     Main,
     Quit,
+    OpenDevice(String),
     ReorderDevices(Vec<String>, usize, usize),
     TogglePanel(String),
     SetDpiStage(String, u8),
@@ -64,6 +66,7 @@ pub struct DpiState {
     pub writable: bool,
     pub value_control: bool,
     pub custom: bool,
+    pub loading: bool,
     pub disabled: Vec<u8>,
 }
 
@@ -156,13 +159,23 @@ mod drag_tests {
 enum PanelKind {
     Dpi,
     Audio,
+    Details,
 }
 
 impl PanelKind {
+    fn for_device_kind(kind: crate::tray_prefs::TrayKind) -> Self {
+        match kind {
+            crate::tray_prefs::TrayKind::Mouse => Self::Dpi,
+            crate::tray_prefs::TrayKind::Headset => Self::Audio,
+            _ => Self::Details,
+        }
+    }
+
     fn full_height(self) -> f32 {
         match self {
             Self::Dpi => DPI_PANEL_HEIGHT,
             Self::Audio => AUDIO_PANEL_HEIGHT,
+            Self::Details => DETAILS_PANEL_HEIGHT,
         }
     }
 }
@@ -469,6 +482,28 @@ impl Popup {
                             }
                         } else {
                             InvalidateRect(hwnd, std::ptr::null(), 0);
+                        }
+                        Some(0)
+                    }
+                    0x0205 => {
+                        let open_key = {
+                            let state = s.borrow();
+                            if state.drag.is_some() {
+                                None
+                            } else {
+                                let (x, y) = point(lp, state.scale);
+                                state
+                                    .hits
+                                    .iter()
+                                    .find(|(r, _)| r.contains(x, y))
+                                    .and_then(|(_, action)| {
+                                        device_key_for_action(action).map(str::to_string)
+                                    })
+                            }
+                        };
+                        if let Some(key) = open_key {
+                            s.borrow_mut().acts.push(Action::OpenDevice(key));
+                            notice.notice();
                         }
                         Some(0)
                     }
@@ -911,11 +946,7 @@ impl State {
 
     fn panel_kind(&self, key: &str) -> Option<PanelKind> {
         let reading = self.readings.iter().find(|reading| reading.key == key)?;
-        match self.cfg.device_kind(reading) {
-            crate::tray_prefs::TrayKind::Mouse => Some(PanelKind::Dpi),
-            crate::tray_prefs::TrayKind::Headset => Some(PanelKind::Audio),
-            _ => None,
-        }
+        Some(PanelKind::for_device_kind(self.cfg.device_kind(reading)))
     }
 
     fn panel_height(&self, key: &str) -> f32 {
@@ -949,7 +980,7 @@ fn point(lp: isize, scale: f32) -> (f32, f32) {
 
 fn device_key_for_action(action: &Action) -> Option<&str> {
     match action {
-        Action::TogglePanel(key) => Some(key),
+        Action::TogglePanel(key) | Action::OpenDevice(key) => Some(key),
         _ => None,
     }
 }
@@ -1367,18 +1398,53 @@ fn draw_dpi(
         t.text2,
         Align::Left,
     );
+    let details_label = super::feedback::text("详情 ›", "Details ›");
+    let details_w = (p.measure(details_label, 10.5, false).0 + 12.0).ceil();
+    let details_r = R::new(panel.right() - 16.0 - details_w, panel.y + 4.0, details_w, 22.0);
+    let details_hovered = hover == Some(hits.len());
+    if details_hovered {
+        p.round(details_r, 6.0, t.card_hover);
+    }
+    p.text(
+        details_label,
+        details_r,
+        10.5,
+        false,
+        if details_hovered { t.accent } else { t.text2 },
+        Align::Center,
+    );
+    push_visible_hit(hits, visible, details_r, Action::OpenDevice(key.to_string()));
     let current = dpi.and_then(|dpi| dpi.current.map(|value| match dpi.current_y {
         Some(y) if y!=value => format!("X {value} / Y {y}"), _=>format!("{value} DPI") }))
         .unwrap_or_else(|| "—".to_string());
     p.text(
         &current,
-        R::new(panel.x + 142.0, panel.y + 6.0, panel.w - 160.0, 18.0),
+        R::new(panel.x + 120.0, panel.y + 6.0, (details_r.x - panel.x - 128.0).max(40.0), 18.0),
         12.5,
         true,
         t.accent,
         Align::Right,
     );
     if let Some(dpi) = dpi {
+        if dpi.stages.len() <= 1 && !dpi.writable {
+            let msg = if dpi.loading {
+                super::feedback::text("正在读取 DPI 档位…", "Loading DPI stages…")
+            } else {
+                super::feedback::text(
+                    "暂不支持快捷切换 DPI",
+                    "Quick DPI switching unavailable",
+                )
+            };
+            p.text(
+                msg,
+                R::new(panel.x + 18.0, panel.y + 31.0, panel.w - 36.0, 30.0),
+                11.5,
+                false,
+                t.text3,
+                Align::Center,
+            );
+            return;
+        }
         let segment = R::new(panel.x + 18.0, panel.y + 28.0, panel.w - 36.0, 40.0);
         p.round(segment, 9.0, t.bg_sunken);
         p.round_stroke(segment, 9.0, t.border, 1.0);
@@ -1429,6 +1495,7 @@ fn draw_dpi(
 struct AudioPanelCtx<'a> {
     panel: R,
     visible: R,
+    key: &'a str,
     audio: &'a crate::audio::Snapshot,
     slot: AudioSlot,
     error: &'a str,
@@ -1441,6 +1508,7 @@ fn draw_audio(p: &mut Painter, ctx: AudioPanelCtx<'_>) {
     let AudioPanelCtx {
         panel,
         visible,
+        key,
         audio,
         slot,
         error,
@@ -1516,10 +1584,27 @@ fn draw_audio(p: &mut Painter, ctx: AudioPanelCtx<'_>) {
         t.text2,
         Align::Left,
     );
+    let details_label = super::feedback::text("详情 ›", "Details ›");
+    let details_w = (p.measure(details_label, 10.0, false).0 + 10.0).ceil();
+    let details_r = R::new(volume.right() - 10.0 - details_w, volume.y + 4.0, details_w, 20.0);
+    let details_hovered = hover == Some(hits.len());
+    if details_hovered {
+        p.round(details_r, 5.0, t.card_hover);
+    }
+    p.text(
+        details_label,
+        details_r,
+        10.0,
+        false,
+        if details_hovered { t.accent } else { t.text2 },
+        Align::Center,
+    );
+    push_visible_hit(hits, visible, details_r, Action::OpenDevice(key.to_string()));
+    let info_w = (details_r.x - (volume.x + 60.0) - 6.0).max(40.0);
     if !error.is_empty() {
         p.text(
             error,
-            R::new(volume.x + 60.0, volume.y + 6.0, volume.w - 122.0, 18.0),
+            R::new(volume.x + 60.0, volume.y + 6.0, info_w, 18.0),
             9.5,
             false,
             t.red,
@@ -1528,7 +1613,7 @@ fn draw_audio(p: &mut Painter, ctx: AudioPanelCtx<'_>) {
     } else if let Some(endpoint) = selected {
         p.text(
             &endpoint.name,
-            R::new(volume.x + 60.0, volume.y + 6.0, volume.w - 122.0, 18.0),
+            R::new(volume.x + 60.0, volume.y + 6.0, info_w, 18.0),
             9.5,
             false,
             t.text3,
@@ -1669,6 +1754,48 @@ fn draw_audio(p: &mut Painter, ctx: AudioPanelCtx<'_>) {
     push_visible_hit(hits, visible, settings, Action::OpenSoundSettings);
 }
 
+fn draw_details_drawer(
+    p: &mut Painter,
+    panel: R,
+    visible: R,
+    key: &str,
+    hits: &mut Vec<(R, Action)>,
+    hover: Option<usize>,
+) {
+    let t = *p.t;
+    let btn_label = super::feedback::text("查看详情 ›", "Details ›");
+    let btn_w = (p.measure(btn_label, 11.0, false).0 + 24.0).ceil().max(84.0);
+    let btn_r = R::new(panel.right() - 18.0 - btn_w, panel.cy() - 14.0, btn_w, 28.0);
+    let btn_hovered = hover == Some(hits.len());
+    p.card(
+        btn_r,
+        7.0,
+        if btn_hovered { t.card_hover } else { t.card },
+        if btn_hovered { t.accent } else { t.border },
+    );
+    p.text(
+        btn_label,
+        btn_r,
+        11.0,
+        false,
+        if btn_hovered { t.accent } else { t.text },
+        Align::Center,
+    );
+    push_visible_hit(hits, visible, btn_r, Action::OpenDevice(key.to_string()));
+    let hint = super::feedback::text(
+        "48 小时电量曲线与设备偏好",
+        "48-hour battery curve & preferences",
+    );
+    p.text(
+        hint,
+        R::new(panel.x + 18.0, panel.y, (btn_r.x - panel.x - 28.0).max(80.0), panel.h),
+        11.0,
+        false,
+        t.text2,
+        Align::Left,
+    );
+}
+
 fn push_visible_hit(hits: &mut Vec<(R, Action)>, visible: R, hit: R, action: Action) {
     if hit.x >= visible.x
         && hit.y >= visible.y
@@ -1679,7 +1806,7 @@ fn push_visible_hit(hits: &mut Vec<(R, Action)>, visible: R, hit: R, action: Act
     }
 }
 
-fn device_row_status(reading: &DeviceReading) -> &'static str {
+fn device_row_status_with_threshold(reading: &DeviceReading, low_threshold: u8) -> &'static str {
     if reading.is_discovering() {
         super::feedback::text("正在确认连接与电量", "Checking connection and battery")
     } else if !reading.connected {
@@ -1692,7 +1819,7 @@ fn device_row_status(reading: &DeviceReading) -> &'static str {
         crate::tr!("正在充电")
     } else if let Some(level) = reading.coarse_level() {
         crate::i18n::battery_level(level)
-    } else if reading.is_low() {
+    } else if reading.is_low_below(low_threshold) {
         crate::tr!("电量偏低")
     } else if reading.display_percent().is_some() {
         crate::tr!("已连接")
@@ -1702,9 +1829,34 @@ fn device_row_status(reading: &DeviceReading) -> &'static str {
 }
 
 #[cfg(test)]
+fn device_row_status(reading: &DeviceReading) -> &'static str {
+    device_row_status_with_threshold(reading, crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD)
+}
+
+#[cfg(test)]
 mod device_status_tests {
-    use super::device_row_status;
+    use super::{device_row_status, device_row_status_with_threshold};
     use crate::device::{Battery, DeviceReading, ReadingQuality};
+
+    #[test]
+    fn custom_low_threshold_controls_tray_status_label_consistently() {
+        let reading = DeviceReading {
+            connected: true,
+            quality: ReadingQuality::Live,
+            battery: Some(Battery {
+                percent: Some(15),
+                estimated_percent: None,
+                charging: Some(false),
+                voltage_mv: None,
+                approximate: false,
+                level: None,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(device_row_status_with_threshold(&reading, 10), crate::tr!("已连接"));
+        assert_eq!(device_row_status_with_threshold(&reading, 15), crate::tr!("电量偏低"));
+        assert_eq!(device_row_status_with_threshold(&reading, 30), crate::tr!("电量偏低"));
+    }
 
     #[test]
     fn discovering_tray_status_does_not_claim_offline_or_a_battery_sample() {
@@ -1794,7 +1946,9 @@ fn draw_device_row(
         ink,
         Align::Left,
     );
-    let status = device_row_status(d);
+    let low_threshold = cfg.low_battery_threshold_for(&d.key);
+    let is_low = d.is_low_below(low_threshold);
+    let status = device_row_status_with_threshold(d, low_threshold);
     let mut meta = format!("{} · {status}", if d.is_discovering() {
         super::feedback::text("已发现", "Discovered")
     } else { kind.label() });
@@ -1807,7 +1961,7 @@ fn draw_device_row(
         R::new(r.x + 67.0, r.y + 33.0, w - 188.0 - label_reserve, 17.0),
         10.0,
         false,
-        if d.is_low() {
+        if is_low {
             t.red
         } else {
             t.text3
@@ -1816,7 +1970,7 @@ fn draw_device_row(
     );
     let color = if !d.connected {
         t.text3
-    } else if d.is_low() {
+    } else if is_low {
         t.red
     } else {
         t.text
@@ -1884,6 +2038,7 @@ fn draw_device_row(
                     AudioPanelCtx {
                         panel,
                         visible,
+                        key: &d.key,
                         audio,
                         slot: audio_slot,
                         error: audio_error,
@@ -1892,6 +2047,9 @@ fn draw_device_row(
                         slider: audio_slider,
                     },
                 ),
+                Some(PanelKind::Details) => {
+                    draw_details_drawer(p, panel, visible, &d.key, hits, hover)
+                }
                 None => {}
             }
         });
@@ -2022,11 +2180,7 @@ fn draw(p: &mut Painter, ctx: PopupDrawCtx<'_>) {
                 break;
             }
             let kind = cfg.device_kind(d);
-            let panel_kind = match kind {
-                crate::tray_prefs::TrayKind::Mouse => Some(PanelKind::Dpi),
-                crate::tray_prefs::TrayKind::Headset => Some(PanelKind::Audio),
-                _ => None,
-            };
+            let panel_kind = Some(PanelKind::for_device_kind(kind));
             let progress = if dragging.is_some() {
                 0.0
             } else {

@@ -155,6 +155,8 @@ struct Item { icon: Mask, label: Mask, charge: Option<Mask>, icon_color: u32, co
 pub(super) struct Layout {
     items: Vec<Item>,
     charge_color: u32,
+    light: bool,
+    scale: f32,
     padding: i32,
     icon_gap: i32,
     device_gap: i32,
@@ -177,7 +179,7 @@ impl Layout {
                     Some(Mask::charging_bolt(scale))
                 } else { None },
                 icon_color: foreground,
-                color: if item.level.is_some_and(|v| v.value <= 20) { red } else { foreground },
+                color: if item.level.is_some_and(|v| v.value <= item.low_threshold) { red } else { foreground },
             })).collect::<Option<Vec<_>>>()?
         } else {
             let empty_label = content.empty_label.as_deref().filter(|s| !s.is_empty())?;
@@ -191,6 +193,8 @@ impl Layout {
         };
         Some(Self { items,
             charge_color: crate::ui::theme::CHARGING_GREEN,
+            light,
+            scale,
             padding: px(6.0, scale), icon_gap: px(4.0, scale),
             device_gap: px(10.0, scale), charge_gap: px(2.0, scale),
         })
@@ -209,11 +213,14 @@ impl Layout {
         (1..=self.items.len()).rev().find(|count| self.width(*count) <= available).unwrap_or(0)
     }
 
-    pub fn raster(&self, count: usize, height: i32) -> Option<Raster> {
+    pub fn raster(&self, count: usize, height: i32, hovered: bool) -> Option<Raster> {
         let count = count.min(self.items.len());
         let width = self.width(count);
         if width <= 0 || height <= 0 { return None; }
         let mut raster = Raster { width, height, pixels: vec![0x0100_0000; (width * height) as usize] };
+        if hovered {
+            raster.hover_pill(self.light, self.scale);
+        }
         let mut x = self.padding;
         for item in &self.items[..count] {
             raster.mask(&item.icon, x, item.icon_color);
@@ -233,18 +240,90 @@ impl Layout {
 
 pub(super) struct Raster { pub width: i32, pub height: i32, pub pixels: Vec<u32> }
 impl Raster {
+    /// 绘制 Win11 风格的悬停圆角胶囊底色（2×2 超采样抗锯齿，严格保持预乘 alpha 不变量）。
+    fn hover_pill(&mut self, light: bool, scale: f32) {
+        let inset_x = px(1.0, scale) as f32;
+        let inset_y = px(4.0, scale).min((self.height / 4).max(1)) as f32;
+        let left = inset_x;
+        let top = inset_y;
+        let right = (self.width as f32 - inset_x).max(left + 1.0);
+        let bottom = (self.height as f32 - inset_y).max(top + 1.0);
+        let radius = px(5.0, scale)
+            .min(((right - left) / 2.0) as i32)
+            .min(((bottom - top) / 2.0) as i32)
+            .max(1) as f32;
+        let (rgb, max_alpha): (u32, u32) = if light {
+            (0x0000_0000, 18)
+        } else {
+            (0x00ff_ffff, 28)
+        };
+        let inside_rounded = |qx: f32, qy: f32| -> bool {
+            if qx < left || qx >= right || qy < top || qy >= bottom {
+                return false;
+            }
+            let cx = if qx < left + radius {
+                left + radius
+            } else if qx > right - radius {
+                right - radius
+            } else {
+                return true;
+            };
+            let cy = if qy < top + radius {
+                top + radius
+            } else if qy > bottom - radius {
+                bottom - radius
+            } else {
+                return true;
+            };
+            let dx = qx - cx;
+            let dy = qy - cy;
+            dx * dx + dy * dy <= radius * radius
+        };
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let mut covered = 0u32;
+                for sy in 0..2 {
+                    for sx in 0..2 {
+                        let qx = x as f32 + (sx as f32 + 0.5) * 0.5;
+                        let qy = y as f32 + (sy as f32 + 0.5) * 0.5;
+                        covered += u32::from(inside_rounded(qx, qy));
+                    }
+                }
+                if covered == 0 {
+                    continue;
+                }
+                let a = ((max_alpha * covered + 2) / 4).clamp(1, 255);
+                let r = (((rgb >> 16) & 255) * a / 255).min(a);
+                let g = (((rgb >> 8) & 255) * a / 255).min(a);
+                let b = ((rgb & 255) * a / 255).min(a);
+                self.pixels[(y * self.width + x) as usize] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+    }
+
     fn mask(&mut self, mask: &Mask, left: i32, color: u32) {
         let top = (self.height - mask.height) / 2;
         for y in 0..mask.height {
             for x in 0..mask.width {
                 let (dx, dy) = (left + x, top + y);
                 if dx < 0 || dx >= self.width || dy < 0 || dy >= self.height { continue; }
-                let alpha = mask.alpha[(y * mask.width + x) as usize] as u32;
-                if alpha == 0 { continue; }
-                let channel = |shift: u32| ((color >> shift) & 255u32) * alpha / 255;
-                let a = alpha + (255 - alpha) / 255;
-                self.pixels[(dy * self.width + dx) as usize] =
-                    (a << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0);
+                let sa = mask.alpha[(y * mask.width + x) as usize] as u32;
+                if sa == 0 { continue; }
+                let sr = ((color >> 16) & 255u32) * sa / 255;
+                let sg = ((color >> 8) & 255u32) * sa / 255;
+                let sb = (color & 255u32) * sa / 255;
+                let idx = (dy * self.width + dx) as usize;
+                let dst = self.pixels[idx];
+                let da = dst >> 24;
+                let dr = (dst >> 16) & 255;
+                let dg = (dst >> 8) & 255;
+                let db = dst & 255;
+                let inv = 255 - sa;
+                let out_a = (sa + (da * inv + 127) / 255).clamp(1, 255);
+                let out_r = (sr + (dr * inv + 127) / 255).min(out_a);
+                let out_g = (sg + (dg * inv + 127) / 255).min(out_a);
+                let out_b = (sb + (db * inv + 127) / 255).min(out_a);
+                self.pixels[idx] = (out_a << 24) | (out_r << 16) | (out_g << 8) | out_b;
             }
         }
     }
@@ -263,7 +342,12 @@ mod tests {
     use super::super::{StripContent, StripItem};
     use super::*;
     fn item(value: u8, kind: TrayKind) -> StripItem {
-        StripItem { level: Some(crate::device::BatteryPercent { value, approximate: false }), charging: false, kind }
+        StripItem {
+            level: Some(crate::device::BatteryPercent { value, approximate: false }),
+            charging: false,
+            kind,
+            low_threshold: crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD,
+        }
     }
     fn content(items: Vec<StripItem>) -> StripContent {
         StripContent { items, empty_label: None }
@@ -298,7 +382,7 @@ mod tests {
                 let mark = layout.items[0].charge.as_ref().unwrap();
                 assert_eq!((mark.width, mark.height), (px(8.0, scale), px(12.0, scale)));
                 assert!(mark.alpha.iter().filter(|&&a| a == 255).count() >= (12.0 * scale * scale) as usize);
-                let raster = layout.raster(1, px(40.0, scale)).unwrap();
+                let raster = layout.raster(1, px(40.0, scale), false).unwrap();
                 assert!(raster.pixels.contains(&layout.charge_color));
                 let color = layout.charge_color;
                 assert!((color >> 8) & 255 > (color >> 16) & 255);
@@ -320,7 +404,7 @@ mod tests {
                     assert!(label.height <= px(11.0, scale) + 1);
                     assert!(label.height >= px(7.0, scale));
                     let height = px(40.0, scale);
-                    let raster = layout.raster(1, height).unwrap();
+                    let raster = layout.raster(1, height, false).unwrap();
                     let first = layout.padding + layout.items[0].icon.width + layout.icon_gap;
                     let rows: Vec<_> = (0..height).filter(|y| (first..first + label.width)
                         .any(|x| raster.pixels[(y * raster.width + x) as usize] >> 24 > 32)).collect();
@@ -342,17 +426,46 @@ mod tests {
     fn empty_placeholder_renders_muted_icon_and_label_at_every_taskbar_scale() {
         assert!(Layout::new(&content(Vec::new()), true, 1.0).is_none());
         for label in ["暂无设备", "No devices"] {
-            let empty = StripContent { items: Vec::new(), empty_label: Some(label.into()) };
+            let empty = StripContent {
+                items: Vec::new(),
+                empty_label: Some(label.into()),
+            };
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 for light in [true, false] {
                     let layout = Layout::new(&empty, light, scale).expect("empty placeholder");
                     assert_eq!(layout.visible_count(layout.width(1)), 1);
                     assert_eq!(layout.visible_count(layout.width(1) - 1), 0);
-                    let raster = layout.raster(1, px(40.0, scale)).unwrap();
+                    let raster = layout.raster(1, px(40.0, scale), false).unwrap();
                     assert!(raster.pixels.iter().all(|pixel| pixel >> 24 != 0));
                     let bitmap = raster.bitmap().expect("native DIB");
                     unsafe { crate::win32::DeleteObject(bitmap); }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn hover_pill_and_custom_low_threshold_render_cleanly() {
+        let mut mouse = item(25, TrayKind::Mouse);
+        mouse.low_threshold = 30;
+        let mut keyboard = item(18, TrayKind::Keyboard);
+        keyboard.low_threshold = 10;
+        let custom = StripContent {
+            items: vec![mouse, keyboard],
+            empty_label: None,
+        };
+        let layout = Layout::new(&custom, false, 1.0).unwrap();
+        assert_eq!(layout.items[0].color, 0xffff_6b6b);
+        assert_eq!(layout.items[1].color, 0xfff2_f5f1);
+
+        for light in [true, false] {
+            let layout = Layout::new(&custom, light, 1.25).unwrap();
+            let idle = layout.raster(2, px(40.0, 1.25), false).unwrap();
+            let hovered = layout.raster(2, px(40.0, 1.25), true).unwrap();
+            assert_ne!(idle.pixels, hovered.pixels);
+            for pixel in &hovered.pixels {
+                assert_ne!(pixel >> 24, 0);
+                assert!([0, 8, 16].into_iter().all(|s| (pixel >> s) & 255 <= pixel >> 24));
             }
         }
     }

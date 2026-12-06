@@ -116,12 +116,17 @@ impl DeviceReading {
             && self.battery.as_ref().and_then(|battery| battery.charging) == Some(true)
     }
 
+    #[cfg(test)]
     pub fn is_low(&self) -> bool {
+        self.is_low_below(crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD)
+    }
+
+    pub fn is_low_below(&self, threshold: u8) -> bool {
         self.connected
             && self.quality == ReadingQuality::Live
             && !self.is_charging()
             && match self.percent() {
-                Some(percent) => percent <= 20,
+                Some(percent) => percent <= threshold,
                 None => self
                     .battery
                     .as_ref()

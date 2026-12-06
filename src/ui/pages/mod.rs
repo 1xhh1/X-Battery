@@ -504,8 +504,13 @@ fn device_tray_settings(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) 
     let Some(device) = d.selected else { return };
     let pref = d.cfg.tray_for(&device.key);
     let selected = d.cfg.tray_device.as_ref() == Some(&device.key);
+    let in_taskbar = d.cfg.device_in_taskbar(&device.key);
+    let custom_low = d.cfg.device_low_threshold(&device.key);
     c.h2(p, crate::tr!("设备偏好"), false);
-    let card = c.card(p, layout::ROW_H * if d.cfg.tray_enabled { 3.0 } else { 2.0 });
+    let rows = 3
+        + usize::from(d.cfg.tray_enabled)
+        + usize::from(d.cfg.taskbar_widget_enabled);
+    let card = c.card(p, layout::ROW_H * rows as f32);
     let mut y = card.y;
     if d.cfg.tray_enabled {
         let area = row_area(card, y);
@@ -532,6 +537,24 @@ fn device_tray_settings(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) 
                 Act::ToggleDeviceTray
             },
         );
+        row_rule(p, card, area);
+        y += layout::ROW_H;
+    }
+    if d.cfg.taskbar_widget_enabled {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::ui::feedback::text("在任务栏显示", "Show in taskbar"),
+            Some(crate::ui::feedback::text(
+                "关闭后此设备将从任务栏电量条中隐藏",
+                "Hide this device from the taskbar battery strip when off",
+            )),
+            40.0,
+        );
+        let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+        p.switch(sw, in_taskbar, true);
+        ui.hot(sw, Act::ToggleDeviceTaskbar);
         row_rule(p, card, area);
         y += layout::ROW_H;
     }
@@ -567,6 +590,33 @@ fn device_tray_settings(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) 
         ui,
         R::new(ctl.x, ctl.cy() - 15.0, 150.0, 30.0),
         Drop::TrayKind,
+        d,
+    );
+    row_rule(p, card, area);
+    let area = row_area(card, y + layout::ROW_H * 2.0);
+    let low_help = if custom_low.is_some() {
+        crate::ui::feedback::text(
+            "已为此设备单独设置（仅控制软件标红与提醒）",
+            "Custom for this device (in-app highlight & alerts only)",
+        )
+    } else {
+        crate::ui::feedback::text(
+            "跟随全局默认（仅控制软件标红与提醒）",
+            "Following global default (in-app highlight & alerts only)",
+        )
+    };
+    let ctl = row_label(
+        p,
+        area,
+        crate::ui::feedback::text("低电量提醒阈值", "Low battery threshold"),
+        Some(low_help),
+        150.0,
+    );
+    drop_button(
+        p,
+        ui,
+        R::new(ctl.x, ctl.cy() - 15.0, 150.0, 30.0),
+        Drop::DeviceLowThreshold,
         d,
     );
     c.y = card.bottom();

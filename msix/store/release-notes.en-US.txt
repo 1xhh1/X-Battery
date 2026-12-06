@@ -1,6 +1,6 @@
-1.5.3
+1.5.4
 
-- Improve Store updates: show a live download/install progress bar after clicking Update now; clicking Later or pressing Esc in the update dialog closes only the dialog while keeping the Home banner visible.
-- Unify device icons: Home cards, tray quick view and feedback lists now share the same Windows Fluent icon glyphs as the taskbar strip while keeping a subtle gray tone in-app.
-- Add taskbar position setting: choose Left or Right docking (defaults to Right) when taskbar battery display is enabled.
-- Fix connected Bluetooth devices (such as headsets) with unchanged OS-cached battery readings being marked stale and hidden after 2 minutes.
+- Add hover highlight feedback to the taskbar battery strip and a per-device Show in taskbar toggle in Device Preferences.
+- Add customizable low-battery thresholds (10%–30%) with global defaults and per-device overrides synced across the taskbar strip, battery rings, tray popup and notifications.
+- Add an optional full-battery Windows notification (off by default) to remind you to unplug once a charging device reaches 100%.
+- Unify tray quick-view interactions: left-clicking any device expands an inline drawer with a quick Details link, right-clicking jumps straight to Device Details, and DPI loading states are clearly shown.

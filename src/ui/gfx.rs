@@ -1335,17 +1335,24 @@ impl<'a> Painter<'a> {
             (true, true) => t.accent,
             (false, true) => t.track,
             (true, false) => with_alpha(t.accent, 0x60),
-            (false, false) => with_alpha(t.track, 0x40),
+            (false, false) => with_alpha(t.track, 0xB8),
         };
         self.round(r, r.h / 2.0, bg);
+        if !on && !enabled {
+            self.round_stroke(r, r.h / 2.0, with_alpha(t.border, 0xD0), 1.0);
+        }
         let knob_d = r.h - 4.0;
         let knob_x = if on { r.right() - 2.0 - knob_d } else { r.x + 2.0 };
+        let knob_r = R::new(knob_x, r.y + 2.0, knob_d, knob_d);
         let knob = if enabled {
             0xFFFF_FFFF
         } else {
-            0x80FF_FFFF
+            0xD0FF_FFFF
         };
-        self.round(R::new(knob_x, r.y + 2.0, knob_d, knob_d), knob_d / 2.0, knob);
+        self.round(knob_r, knob_d / 2.0, knob);
+        if !on && !enabled {
+            self.round_stroke(knob_r, knob_d / 2.0, with_alpha(t.text3, 0x48), 1.0);
+        }
     }
 
     /// 复选框（16×16）。

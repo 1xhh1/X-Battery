@@ -242,12 +242,18 @@ pub(super) fn color_button(p: &mut Painter, ui: &mut Ui, r: R, slot: u8, rgb: Op
     }
 }
 
-pub(super) fn ring_color(t: &Theme, has_state: bool, charging: bool, level: u8) -> u32 {
+pub(super) fn ring_color(
+    t: &Theme,
+    has_state: bool,
+    charging: bool,
+    level: u8,
+    low_threshold: u8,
+) -> u32 {
     if !has_state {
         t.track
     } else if charging {
         crate::ui::theme::CHARGING_GREEN
-    } else if level <= 20 {
+    } else if level <= low_threshold {
         t.red
     } else {
         t.accent

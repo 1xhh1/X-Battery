@@ -1114,6 +1114,7 @@ use super::store_updates::StorePreparation;
             }),
             battery_at: None,
             full_at: std::time::Instant::now(),
+            detail_loaded: true,
             basic,
             basic_status: None,
         }
@@ -3406,6 +3407,199 @@ use super::store_updates::StorePreparation;
         assert!(!shared.readings[0].connected);
         assert_eq!(shared.readings[0].quality, crate::device::ReadingQuality::Stale);
         assert_eq!(shared.readings[0].display_percent(), None);
+    }
+
+    #[test]
+    fn custom_low_threshold_full_battery_alert_and_taskbar_filter_work() {
+        let mut armed = true;
+        assert!(!low_battery_alert_with_threshold(31, false, 30, &mut armed));
+        assert!(low_battery_alert_with_threshold(30, false, 30, &mut armed));
+        assert!(!armed);
+        assert!(!low_battery_alert_with_threshold(28, false, 30, &mut armed));
+        // 回充超过 threshold + 5（35%）才重新上膛
+        assert!(!low_battery_alert_with_threshold(35, false, 30, &mut armed));
+        assert!(!armed);
+        assert!(!low_battery_alert_with_threshold(36, false, 30, &mut armed));
+        assert!(armed);
+        assert!(low_battery_alert_with_threshold(29, false, 30, &mut armed));
+
+        // 充满电三态闸门：启动即 100% 不误报
+        let mut full_state = FullAlertState::default();
+        assert!(!full_battery_alert(100, true, &mut full_state));
+        assert_eq!(full_state, FullAlertState::Idle);
+        // 充电过程中观测到 < 100% 后进入 Armed，首次到 100% 触发一次
+        assert!(!full_battery_alert(97, true, &mut full_state));
+        assert_eq!(full_state, FullAlertState::Armed);
+        assert!(full_battery_alert(100, true, &mut full_state));
+        assert_eq!(full_state, FullAlertState::Fired);
+        // 99% <-> 100% 抖动不重复触发
+        assert!(!full_battery_alert(99, true, &mut full_state));
+        assert!(!full_battery_alert(100, true, &mut full_state));
+        // 跌到 <= 95% 重新上膛，未充满拔线重置为 Idle
+        assert!(!full_battery_alert(95, true, &mut full_state));
+        assert_eq!(full_state, FullAlertState::Armed);
+        assert!(!full_battery_alert(96, false, &mut full_state));
+        assert_eq!(full_state, FullAlertState::Idle);
+
+        // P2 #1：充满瞬间即停止充电（如 8BitDo / MCHOSE A5 返回 100% + charging=false）
+        let mut stop_on_full = FullAlertState::default();
+        assert!(!full_battery_alert(100, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Idle);
+        assert!(!full_battery_alert(99, true, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Armed);
+        assert!(full_battery_alert(100, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Fired);
+        // 后续持续报 100% + charging=false，以及插线涓流补电（99% 停充 → 99% 恢复补电 → 100%）均不重复触发
+        assert!(!full_battery_alert(100, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Fired);
+        assert!(!full_battery_alert(99, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Fired);
+        assert!(!full_battery_alert(99, true, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Fired);
+        assert!(!full_battery_alert(100, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Fired);
+        // 电量回落至 <=95% 后重置，下轮充电到 100% 可再次提醒
+        assert!(!full_battery_alert(95, false, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Idle);
+        assert!(!full_battery_alert(95, true, &mut stop_on_full));
+        assert_eq!(stop_on_full, FullAlertState::Armed);
+        assert!(full_battery_alert(100, false, &mut stop_on_full));
+
+        // P2 #2：明确断连重置充满闸门，在线 Cached/Stale 保留闸门
+        let mut conn_state = FullAlertState::Fired;
+        let cached = DeviceReading {
+            connected: true,
+            quality: crate::device::ReadingQuality::Cached,
+            ..Default::default()
+        };
+        assert!(!full_battery_reading(&cached, &mut conn_state));
+        assert_eq!(conn_state, FullAlertState::Fired);
+        let offline = DeviceReading {
+            connected: false,
+            quality: crate::device::ReadingQuality::Stale,
+            ..Default::default()
+        };
+        assert!(!full_battery_reading(&offline, &mut conn_state));
+        assert_eq!(conn_state, FullAlertState::Idle);
+        // 断连重连后 98% -> 100% 可再次提醒
+        let charging_98 = DeviceReading {
+            connected: true,
+            quality: crate::device::ReadingQuality::Live,
+            battery: Some(Battery {
+                percent: Some(98),
+                estimated_percent: None,
+                charging: Some(true),
+                voltage_mv: None,
+                approximate: false,
+                level: None,
+            }),
+            ..Default::default()
+        };
+        let charging_100 = DeviceReading {
+            battery: Some(Battery {
+                percent: Some(100),
+                estimated_percent: None,
+                charging: Some(true),
+                voltage_mv: None,
+                approximate: false,
+                level: None,
+            }),
+            ..charging_98.clone()
+        };
+        assert!(!full_battery_reading(&charging_98, &mut conn_state));
+        assert!(full_battery_reading(&charging_100, &mut conn_state));
+
+        // P2 #3：promote_device_key 同步迁移 taskbar_hidden、device_low_threshold 与通知闸门
+        let mut promo_shared = Shared::new(Settings::default());
+        let old_key = "0123456789abcdef";
+        let new_key = "fedcba9876543210";
+        promo_shared.cfg.set_device_in_taskbar(old_key, false);
+        promo_shared.cfg.set_device_low_threshold(old_key, Some(30));
+        promo_shared.full_alert_state.insert(old_key.into(), FullAlertState::Armed);
+        assert!(promo_shared.promote_device_key(old_key, new_key));
+        assert!(promo_shared.cfg.device_in_taskbar(old_key));
+        assert!(!promo_shared.cfg.device_in_taskbar(new_key));
+        assert_eq!(promo_shared.cfg.device_low_threshold(old_key), None);
+        assert_eq!(promo_shared.cfg.device_low_threshold(new_key), Some(30));
+        assert_eq!(
+            promo_shared.full_alert_state.get(new_key),
+            Some(&FullAlertState::Armed)
+        );
+
+        // 任务栏单设备过滤与自定义标红阈值透传
+        let mut cfg = Settings {
+            low_battery_threshold: 25,
+            ..Default::default()
+        };
+        let d1 = DeviceReading {
+            key: "0123456789abcdef".into(),
+            name: "Mouse A".into(),
+            family: crate::device::DeviceFamily::Mouse,
+            battery: Some(Battery {
+                percent: Some(60),
+                estimated_percent: None,
+                charging: Some(false),
+                voltage_mv: None,
+                approximate: false,
+                level: None,
+            }),
+            connected: true,
+            quality: crate::device::ReadingQuality::Live,
+        };
+        let d2 = DeviceReading {
+            key: "fedcba9876543210".into(),
+            name: "Keyboard B".into(),
+            family: crate::device::DeviceFamily::Keyboard,
+            battery: Some(Battery {
+                percent: Some(80),
+                estimated_percent: None,
+                charging: Some(false),
+                voltage_mv: None,
+                approximate: false,
+                level: None,
+            }),
+            connected: true,
+            quality: crate::device::ReadingQuality::Live,
+        };
+        let readings = vec![d1, d2];
+        cfg.set_device_low_threshold("0123456789abcdef", Some(30));
+        let full = taskbar_strip_content(&readings, &cfg).unwrap();
+        assert_eq!(full.items.len(), 2);
+        assert_eq!(full.items[0].low_threshold, 30);
+        assert_eq!(full.items[1].low_threshold, 25);
+
+        cfg.set_device_in_taskbar("0123456789abcdef", false);
+        let filtered = taskbar_strip_content(&readings, &cfg).unwrap();
+        assert_eq!(filtered.items.len(), 1);
+        assert_eq!(filtered.items[0].level.map(|p| p.value), Some(80));
+
+        cfg.set_device_in_taskbar("fedcba9876543210", false);
+        let empty = taskbar_strip_content(&readings, &cfg).unwrap();
+        assert!(empty.items.is_empty());
+        assert!(empty.empty_label.is_some());
+
+        // 阶段 1 仅电量/当前 DPI 返回时标记 loading=true，阶段 2 完整详情返回后 loading=false
+        let mut shared = Shared::new(Settings::default());
+        let now = std::time::Instant::now();
+        let mut stage1 = snapshot(BackendId::Rapoo, "rapoo:1", 50);
+        stage1.dpi.current = Some(800);
+        merge_additional_update(&mut shared, BackendId::Rapoo, vec![stage1.clone()].into(), now, Publication::Battery);
+        let key = shared.readings[0].key.clone();
+        let dpi1 = popup_dpi_states(&shared).remove(&key).unwrap();
+        assert!(dpi1.loading);
+        assert!(!dpi1.writable);
+
+        let mut stage2 = stage1;
+        stage2.dpi.stages = vec![
+            crate::device::DpiStage { index: 0, value: 400 },
+            crate::device::DpiStage { index: 1, value: 800 },
+        ];
+        stage2.dpi.stage_writable = true;
+        merge_additional_update(&mut shared, BackendId::Rapoo, vec![stage2].into(), now + Duration::from_secs(1), Publication::Detail);
+        let dpi2 = popup_dpi_states(&shared).remove(&key).unwrap();
+        assert!(!dpi2.loading);
+        assert!(dpi2.writable);
+        assert_eq!(dpi2.stages.len(), 2);
     }
 }
 

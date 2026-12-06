@@ -34,6 +34,19 @@ fn toast_xml(device_name: &str, level: u8, threshold: u8) -> String {
     }
 }
 
+fn full_toast_xml(device_name: &str) -> String {
+    let name = escape_xml(device_name);
+    if crate::i18n::english() {
+        format!(
+            "<toast><visual><binding template=\"ToastGeneric\"><text>Battery full</text><text>{name} is fully charged (100%). You can unplug it now.</text></binding></visual><audio silent=\"false\"/></toast>"
+        )
+    } else {
+        format!(
+            "<toast><visual><binding template=\"ToastGeneric\"><text>充满电提醒</text><text>{name} 已充满（100%），可以拔掉充电线了。</text></binding></visual><audio silent=\"false\"/></toast>"
+        )
+    }
+}
+
 fn notification(device_key: &str, device_name: &str, level: u8, threshold: u8) -> windows::core::Result<ToastNotification> {
     let document: XmlDocument = unsafe {
         windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
@@ -46,6 +59,18 @@ fn notification(device_key: &str, device_name: &str, level: u8, threshold: u8) -
     Ok(toast)
 }
 
+fn full_notification(device_key: &str, device_name: &str) -> windows::core::Result<ToastNotification> {
+    let document: XmlDocument = unsafe {
+        windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
+    }?.cast()?;
+    document.LoadXml(&HSTRING::from(full_toast_xml(device_name)))?;
+    let toast = ToastNotification::CreateToastNotification(&document)?;
+    let tag: String = device_key.chars().take(16).collect();
+    toast.SetTag(&HSTRING::from(tag))?;
+    toast.SetGroup(&HSTRING::from("battery-full"))?;
+    Ok(toast)
+}
+
 pub fn show_low_battery(device_key: &str, device_name: &str, level: u8, threshold: u8) -> Result<(), String> {
     if !supported() {
         return Err("当前非微软商店版，暂不支持触发 Windows 低电量系统通知".into());
@@ -53,6 +78,18 @@ pub fn show_low_battery(device_key: &str, device_name: &str, level: u8, threshol
     let _apartment = crate::winrt::Apartment::open()?;
     let result = (|| -> windows::core::Result<()> {
         let toast = notification(device_key, device_name, level, threshold)?;
+        ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
+    })();
+    result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
+}
+
+pub fn show_full_battery(device_key: &str, device_name: &str) -> Result<(), String> {
+    if !supported() {
+        return Err("当前非微软商店版，暂不支持触发 Windows 充满电系统通知".into());
+    }
+    let _apartment = crate::winrt::Apartment::open()?;
+    let result = (|| -> windows::core::Result<()> {
+        let toast = full_notification(device_key, device_name)?;
         ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
     })();
     result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
@@ -86,6 +123,12 @@ mod tests {
             }
             let _apartment = crate::winrt::Apartment::open().unwrap();
             assert!(notification("key", "valid", 9, 20).is_ok());
+            let full = full_notification("0123456789abcdefghijkl", "A<&\"'测试").unwrap();
+            assert_eq!(full.Tag().unwrap().to_string_lossy(), "0123456789abcdef");
+            assert_eq!(full.Group().unwrap().to_string_lossy(), "battery-full");
+            let full_xml = full.Content().unwrap().GetXml().unwrap().to_string_lossy();
+            assert!(full_xml.contains("&lt;"));
+            assert!(full_xml.contains("100%"));
         }).join().unwrap();
     }
 }

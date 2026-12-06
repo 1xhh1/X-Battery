@@ -69,6 +69,7 @@ pub enum Drop {
     CloseMode,
     TrayKind,
     TrayDevice,
+    DeviceLowThreshold,
     Language,
 }
 
@@ -165,6 +166,7 @@ pub enum Pref {
     TrayEnabled,
     TaskbarWidget,
     LowBatteryNotify,
+    FullBatteryNotify,
     AutoStart,
     /// 电量页：充满效果开关（这个**是**写设备的）。
     FullEffect,
@@ -179,6 +181,7 @@ pub enum Act {
     ReorderDevice(usize, usize, u64),
     RenameDevice,
     ToggleDeviceTray,
+    ToggleDeviceTaskbar,
     /// 切页。
     Nav(Page),
     SettingsSection(SettingsSection),
@@ -216,6 +219,8 @@ pub enum Act {
     SetTheme(u8),
     /// 设置页「托盘与任务栏」：切换任务栏电量条显示位置（左侧 / 右侧）。
     SetTaskbarPosition(crate::settings::TaskbarPosition),
+    /// 设置页「通知与告警」：切换低电量提醒与任务栏标红阈值（%）。
+    SetLowBatteryThreshold(u8),
     /// 设置页：备份到文件。
     Backup,
     /// 设置页：从文件还原。

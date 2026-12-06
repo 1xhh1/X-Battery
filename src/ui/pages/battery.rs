@@ -2,7 +2,10 @@ use super::*;
 
 // ───────────────────────── 电量页 ─────────────────────────
 
-fn home_device_labels(reading: &crate::device::DeviceReading) -> (&'static str, &'static str) {
+fn home_device_labels_with_threshold(
+    reading: &crate::device::DeviceReading,
+    low_threshold: u8,
+) -> (&'static str, &'static str) {
     if reading.is_discovering() {
         return (crate::ui::feedback::text("已发现", "Discovered"),
             crate::ui::feedback::text("正在确认连接与电量", "Checking connection and battery"));
@@ -20,7 +23,7 @@ fn home_device_labels(reading: &crate::device::DeviceReading) -> (&'static str, 
         crate::tr!("正在为设备充电")
     } else if let Some(level) = reading.coarse_level() {
         crate::i18n::battery_level(level)
-    } else if reading.is_low() {
+    } else if reading.is_low_below(low_threshold) {
         crate::tr!("电量偏低")
     } else if reading.display_percent().is_some() {
         crate::tr!("使用中")
@@ -28,6 +31,11 @@ fn home_device_labels(reading: &crate::device::DeviceReading) -> (&'static str, 
         crate::tr!("电量未知")
     };
     (status, hint)
+}
+
+#[cfg(test)]
+fn home_device_labels(reading: &crate::device::DeviceReading) -> (&'static str, &'static str) {
+    home_device_labels_with_threshold(reading, crate::settings::DEFAULT_LOW_BATTERY_THRESHOLD)
 }
 
 fn home_empty_message(discovery_pending: bool) -> &'static str {
@@ -99,7 +107,14 @@ fn home_device_card(
     let displayed = dev.display_percent();
     let charging = dev.is_charging();
     let connected = dev.connected;
-    let color = ring_color(t, connected, charging, displayed.map_or(100, |percent| percent.value));
+    let low_threshold = d.cfg.low_battery_threshold_for(&dev.key);
+    let color = ring_color(
+        t,
+        connected,
+        charging,
+        displayed.map_or(100, |percent| percent.value),
+        low_threshold,
+    );
     let info_x = r.x + 20.0;
     let text_width = (r.w - 110.0).max(80.0);
     let icon_color = if !connected {
@@ -143,7 +158,7 @@ fn home_device_card(
     } else {
         p.circle(dot_x, dot_center_y, 3.0, t.accent);
     }
-    let (status, hint) = home_device_labels(dev);
+    let (status, hint) = home_device_labels_with_threshold(dev, low_threshold);
     p.text(
         status,
         R::new(dot_x + 8.0, first_line_y - 2.0, text_width - 70.0, 18.0),
@@ -165,7 +180,7 @@ fn home_device_card(
         R::new(info_x, r.y + 74.0, text_width, 20.0),
         12.0,
         false,
-        if dev.is_low() { t.warn } else { t.text2 },
+        if dev.is_low_below(low_threshold) { t.warn } else { t.text2 },
         Align::Left,
     );
     let ring_center_x = r.right() - 56.0;
@@ -317,7 +332,16 @@ pub(super) fn battery(p: &mut Painter, ui: &mut Ui, d: &Data, _f: &Frame, c: &mu
     let connected = selected.map(|r| r.connected).unwrap_or(d.state.is_some());
     let charging = selected.is_some_and(|r| r.is_charging());
     let hero = c.card(p, 175.0);
-    let color = ring_color(t, connected, charging, level);
+    let detail_threshold = selected
+        .map(|reading| d.cfg.low_battery_threshold_for(&reading.key))
+        .unwrap_or(d.cfg.low_battery_threshold);
+    let color = ring_color(
+        t,
+        connected,
+        charging,
+        known_level.unwrap_or(100),
+        detail_threshold,
+    );
     let cx = hero.x + 84.0;
     let cy = hero.y + 87.0;
     p.ring(
@@ -999,6 +1023,19 @@ mod device_label_tests {
         assert_eq!(reading.battery_text(true), "0%");
         reading.battery.as_mut().unwrap().charging = Some(true);
         assert_eq!(home_device_labels(&reading), (crate::tr!("正在充电"), crate::tr!("正在为设备充电")));
+    }
+
+    #[test]
+    fn ring_color_follows_custom_low_threshold() {
+        let theme = &crate::ui::theme::LIGHT;
+        assert_eq!(super::ring_color(theme, true, false, 25, 30), theme.red);
+        assert_eq!(super::ring_color(theme, true, false, 25, 20), theme.accent);
+        assert_eq!(super::ring_color(theme, true, false, 15, 10), theme.accent);
+        assert_eq!(super::ring_color(theme, true, false, 10, 10), theme.red);
+        assert_eq!(
+            super::ring_color(theme, true, true, 10, 30),
+            crate::ui::theme::CHARGING_GREEN
+        );
     }
 }
 

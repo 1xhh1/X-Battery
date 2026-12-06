@@ -1,6 +1,11 @@
 
 use crate::paths;
 
+/// 可选低电量提醒阈值档位（%）。
+pub const LOW_BATTERY_THRESHOLDS: [u8; 5] = [10, 15, 20, 25, 30];
+/// 默认低电量提醒阈值（%）。
+pub const DEFAULT_LOW_BATTERY_THRESHOLD: u8 = 20;
+
 /// 任务栏电量条在水平任务栏上的停靠位置。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TaskbarPosition {
@@ -34,6 +39,10 @@ pub struct Settings {
     pub dpi_presets: std::collections::BTreeMap<String, crate::device::DpiPresets>,
     /// 用户拖拽后的设备顺序。未知或已移除的设备会被忽略。
     pub device_order: Vec<String>,
+    /// 用户隐藏、不在任务栏电量条中显示的设备 key 集合。
+    pub taskbar_hidden: std::collections::BTreeSet<String>,
+    /// 单台设备的低电量提醒阈值覆盖（%），未设置则跟随全局 `low_battery_threshold`。
+    pub device_low_threshold: std::collections::BTreeMap<String, u8>,
     pub tray_device: Option<String>,
     pub tray_device_name: String,
     /// 快照缓存有效期（秒）。0 表示每次都重读设备。
@@ -51,6 +60,10 @@ pub struct Settings {
     pub taskbar_widget_position: TaskbarPosition,
     /// MSIX 版是否启用 Windows 低电量通知。绿色版不显示也不调用。
     pub notify_low_battery: bool,
+    /// 低电量提醒与任务栏标红阈值（%），默认 20，范围 5–50。
+    pub low_battery_threshold: u8,
+    /// MSIX 版是否在设备充至 100% 时通过 Windows 通知提醒拔线。
+    pub notify_full_battery: bool,
     /// 窗口关闭时的行为："ask"（每次询问）、"minimize"（最小化到托盘）、"quit"（直接退出）。
     pub close_mode: String,
     /// 界面配色：`"light"` 或 `"dark"`。
@@ -70,6 +83,8 @@ impl Default for Settings {
             device_names: Default::default(),
             dpi_presets: Default::default(),
             device_order: Vec::new(),
+            taskbar_hidden: Default::default(),
+            device_low_threshold: Default::default(),
             tray_device: None,
             tray_device_name: String::new(),
             cache_ttl_sec: crate::snapshot::DEFAULT_TTL_SEC,
@@ -81,6 +96,8 @@ impl Default for Settings {
             taskbar_widget_enabled: true,
             taskbar_widget_position: TaskbarPosition::Right,
             notify_low_battery: true,
+            low_battery_threshold: DEFAULT_LOW_BATTERY_THRESHOLD,
+            notify_full_battery: false,
             close_mode: "ask".to_string(),
             theme: "system".to_string(),
             language: crate::i18n::Language::System,
@@ -127,6 +144,14 @@ impl Settings {
                         .map(str::to_ascii_lowercase)
                         .collect();
                 }
+                "taskbar_hidden" => {
+                    s.taskbar_hidden = v
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|id| id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .map(str::to_ascii_lowercase)
+                        .collect();
+                }
                 "language" => match crate::i18n::Language::parse(v) {
                     Some(language) => s.language = language,
                     None => warnings.push(format!("language={v} 只认 system/zh-CN/en，已忽略")),
@@ -164,6 +189,18 @@ impl Settings {
                     Some(b) => s.notify_low_battery = b,
                     None => warnings.push(format!(
                         "notify_low_battery={v} 不是布尔值（true/false），已忽略"
+                    )),
+                },
+                "low_battery_threshold" => match v.parse::<u8>() {
+                    Ok(pct) if (5..=50).contains(&pct) => s.low_battery_threshold = pct,
+                    _ => warnings.push(format!(
+                        "low_battery_threshold={v} 必须是 5–50 之间的整数，已忽略"
+                    )),
+                },
+                "notify_full_battery" => match parse_bool(v) {
+                    Some(b) => s.notify_full_battery = b,
+                    None => warnings.push(format!(
+                        "notify_full_battery={v} 不是布尔值（true/false），已忽略"
                     )),
                 },
                 "close_to_tray" => match parse_bool(v) {
@@ -230,6 +267,19 @@ impl Settings {
                         }
                     }
                 }
+                key if key.starts_with("device_low_threshold.") => {
+                    let id = &key[21..];
+                    if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        match v.parse::<u8>() {
+                            Ok(pct) if (5..=50).contains(&pct) => {
+                                s.device_low_threshold.insert(id.to_ascii_lowercase(), pct);
+                            }
+                            _ => warnings.push(format!(
+                                "device_low_threshold.{id}={v} 必须是 5–50 之间的整数，已忽略"
+                            )),
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -268,8 +318,18 @@ impl Settings {
         ));
         s.push_str("# Microsoft Store 版本是否启用 Windows 低电量通知（true/false）。\n");
         s.push_str(&format!(
-            "notify_low_battery={}\n\n",
+            "notify_low_battery={}\n",
             self.notify_low_battery
+        ));
+        s.push_str("# 低电量提醒与任务栏标红阈值（%，默认 20，范围 5-50）。\n");
+        s.push_str(&format!(
+            "low_battery_threshold={}\n",
+            self.low_battery_threshold
+        ));
+        s.push_str("# Microsoft Store 版本是否在充至 100% 时发送 Windows 充满电通知（true/false）。\n");
+        s.push_str(&format!(
+            "notify_full_battery={}\n\n",
+            self.notify_full_battery
         ));
         s.push_str("# 关闭窗口动作：ask=每次询问，minimize=最小化到系统托盘，quit=直接退出。\n");
         s.push_str(&format!("close_mode={}\n\n", self.close_mode));
@@ -291,6 +351,9 @@ impl Settings {
         for (key, name) in &self.device_names {
             s.push_str(&format!("device_name.{key}={name}\n"));
         }
+        for (key, threshold) in &self.device_low_threshold {
+            s.push_str(&format!("device_low_threshold.{key}={threshold}\n"));
+        }
         for (key, presets) in &self.dpi_presets {
             let values = presets.values.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
             let hidden = presets.hidden.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
@@ -298,6 +361,10 @@ impl Settings {
         }
         if !self.device_order.is_empty() {
             s.push_str(&format!("device_order={}\n", self.device_order.join(",")));
+        }
+        if !self.taskbar_hidden.is_empty() {
+            let hidden = self.taskbar_hidden.iter().cloned().collect::<Vec<_>>().join(",");
+            s.push_str(&format!("taskbar_hidden={hidden}\n"));
         }
         s
     }
@@ -353,6 +420,47 @@ impl Settings {
             self.device_names.insert(key.to_string(), name.to_string());
         }
         Ok(())
+    }
+
+    pub fn device_in_taskbar(&self, key: &str) -> bool {
+        let normalized = key.trim().to_ascii_lowercase();
+        !self.taskbar_hidden.contains(&normalized)
+    }
+
+    pub fn set_device_in_taskbar(&mut self, key: &str, visible: bool) {
+        let normalized = key.trim().to_ascii_lowercase();
+        if normalized.is_empty() {
+            return;
+        }
+        if visible {
+            self.taskbar_hidden.remove(&normalized);
+        } else {
+            self.taskbar_hidden.insert(normalized);
+        }
+    }
+
+    pub fn device_low_threshold(&self, key: &str) -> Option<u8> {
+        let normalized = key.trim().to_ascii_lowercase();
+        self.device_low_threshold.get(&normalized).copied()
+    }
+
+    pub fn low_battery_threshold_for(&self, key: &str) -> u8 {
+        self.device_low_threshold(key).unwrap_or(self.low_battery_threshold)
+    }
+
+    pub fn set_device_low_threshold(&mut self, key: &str, threshold: Option<u8>) {
+        let normalized = key.trim().to_ascii_lowercase();
+        if normalized.is_empty() {
+            return;
+        }
+        match threshold {
+            Some(pct) => {
+                self.device_low_threshold.insert(normalized, pct.clamp(5, 50));
+            }
+            None => {
+                self.device_low_threshold.remove(&normalized);
+            }
+        }
     }
 
     pub fn tray_for(&self, key: &str) -> crate::tray_prefs::DeviceTray {
@@ -586,5 +694,42 @@ mod preset_tests {
         let (fallback, warnings) = Settings::parse_collect("tray_enabled=maybe");
         assert!(!fallback.tray_enabled);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn battery_alert_and_taskbar_visibility_settings_roundtrip() {
+        let mut cfg = Settings::default();
+        assert_eq!(cfg.low_battery_threshold, DEFAULT_LOW_BATTERY_THRESHOLD);
+        assert!(!cfg.notify_full_battery);
+        assert!(cfg.device_in_taskbar("0123456789abcdef"));
+
+        cfg.low_battery_threshold = 15;
+        cfg.notify_full_battery = true;
+        cfg.set_device_in_taskbar("0123456789ABCDEF", false);
+        cfg.set_device_low_threshold("0123456789ABCDEF", Some(30));
+        assert!(!cfg.device_in_taskbar("0123456789abcdef"));
+        assert_eq!(cfg.low_battery_threshold_for("0123456789abcdef"), 30);
+        assert_eq!(cfg.low_battery_threshold_for("fedcba9876543210"), 15);
+
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert_eq!(loaded.low_battery_threshold, 15);
+        assert!(loaded.notify_full_battery);
+        assert!(!loaded.device_in_taskbar("0123456789abcdef"));
+        assert!(loaded.device_in_taskbar("fedcba9876543210"));
+        assert_eq!(loaded.device_low_threshold("0123456789abcdef"), Some(30));
+        assert_eq!(loaded.low_battery_threshold_for("0123456789abcdef"), 30);
+        assert_eq!(loaded.device_low_threshold("fedcba9876543210"), None);
+        assert_eq!(loaded.low_battery_threshold_for("fedcba9876543210"), 15);
+
+        let (fallback, warnings) = Settings::parse_collect(
+            "low_battery_threshold=99\nnotify_full_battery=nope\ntaskbar_hidden=invalid,0123456789ABCDEF\ndevice_low_threshold.0123456789ABCDEF=99",
+        );
+        assert_eq!(fallback.low_battery_threshold, DEFAULT_LOW_BATTERY_THRESHOLD);
+        assert!(!fallback.notify_full_battery);
+        assert!(!fallback.device_in_taskbar("0123456789abcdef"));
+        assert_eq!(fallback.taskbar_hidden.len(), 1);
+        assert_eq!(fallback.device_low_threshold("0123456789abcdef"), None);
+        assert_eq!(warnings.len(), 3);
     }
 }

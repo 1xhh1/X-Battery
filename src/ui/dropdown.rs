@@ -45,10 +45,11 @@ fn slot_of(drop: Drop) -> usize {
         Drop::TrayKind => 11,
         Drop::TrayDevice => 12,
         Drop::Language => 13,
+        Drop::DeviceLowThreshold => 14,
     }
 }
 
-const DROP_SLOTS: usize = 14;
+const DROP_SLOTS: usize = 15;
 
 /// 按语言和下拉种类缓存；切换语言不改变选项对应的协议值。
 static RAW: [std::sync::OnceLock<Vec<(String, usize)>>; DROP_SLOTS * 2] =
@@ -69,6 +70,16 @@ fn build_options(drop: Drop) -> Vec<(String, usize)> {
             .map(|(i, k)| (k.label().to_string(), i))
             .collect(),
         Drop::TrayDevice => Vec::new(),
+        Drop::DeviceLowThreshold => std::iter::once((
+            crate::ui::feedback::text("跟随全局", "Global").to_string(),
+            0usize,
+        ))
+        .chain(
+            crate::settings::LOW_BATTERY_THRESHOLDS
+                .iter()
+                .map(|&pct| (format!("{pct}%"), usize::from(pct))),
+        )
+        .collect(),
         Drop::Sleep => (0u8..=4)
             .map(|c| (crate::proto::sleep_mode_name(c), c as usize))
             .chain(std::iter::once((
@@ -162,6 +173,20 @@ pub fn drop_current(drop: Drop, d: &Data) -> String {
             .map(|r| d.cfg.tray_for(&r.key).kind.label())
             .unwrap_or(crate::tr!("自动识别"))
             .to_string(),
+        Drop::DeviceLowThreshold => {
+            let custom = d.selected.and_then(|r| d.cfg.device_low_threshold(&r.key));
+            match custom {
+                Some(pct) => format!("{pct}%"),
+                None => {
+                    let global = d.cfg.low_battery_threshold;
+                    if crate::i18n::english() {
+                        format!("Global ({global}%)")
+                    } else {
+                        format!("跟随全局 ({global}%)")
+                    }
+                }
+            }
+        }
         Drop::TrayDevice => d
             .cfg
             .tray_device
@@ -230,6 +255,11 @@ pub fn drop_selected(drop: Drop, d: &Data) -> usize {
         Drop::TrayKind => d
             .selected
             .map(|r| d.cfg.tray_for(&r.key).kind as usize)
+            .unwrap_or(0),
+        Drop::DeviceLowThreshold => d
+            .selected
+            .and_then(|r| d.cfg.device_low_threshold(&r.key))
+            .map(usize::from)
             .unwrap_or(0),
         Drop::TrayDevice => d
             .readings
@@ -302,6 +332,20 @@ pub fn options(drop: Drop, d: &Data) -> std::borrow::Cow<'static, [(String, usiz
                 .map(|(i, r)| (d.cfg.device_name(r).to_string(), i))
                 .collect(),
         );
+    }
+    if drop == Drop::DeviceLowThreshold {
+        let global = d.cfg.low_battery_threshold;
+        let first = if crate::i18n::english() {
+            format!("Global ({global}%)")
+        } else {
+            format!("跟随全局 ({global}%)")
+        };
+        let mut items = Vec::with_capacity(crate::settings::LOW_BATTERY_THRESHOLDS.len() + 1);
+        items.push((first, 0));
+        for &pct in &crate::settings::LOW_BATTERY_THRESHOLDS {
+            items.push((format!("{pct}%"), usize::from(pct)));
+        }
+        return std::borrow::Cow::Owned(items);
     }
     std::borrow::Cow::Borrowed(raw_options(drop))
 }
