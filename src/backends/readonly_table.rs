@@ -91,6 +91,32 @@ enum ProtoKind {
     Steam2025,
     /// SInput 开源协议手柄（ProGCC 等）：被动监听 `0x01`。
     SInput,
+    /// Darmoshark M3 V2 8K：`B5 05` → `B6 05 .. [20]=chg|pct`。
+    DarmosharkV2,
+    /// 融源 F7 Feature 协议（WOB Rainy S1 / Valkyrie / Akko / MonsGeek）。
+    RongYuanF7,
+    /// 机械师 / 雷神 ITON 私有协议（L8 MAX / ML9 mini / ML903 NearLink / X7s Pro Max）。
+    MachenikeIton { prefer_50: bool },
+    /// INCOTT PixArt 093A Feature `09 89`（及 Input 0x09 兼容）。
+    Incott09,
+    /// 联想拯救者 Legion M6X S / SE / L：`0x10` GET_INFO → `0x10`/`0xC0`。
+    LenovoM6x,
+    /// 联想 Wireless VoIP 耳机：Feature `24 01` → `27 01`。
+    LenovoVoip,
+    /// 红龙 Redragon M690 PRO：Feature `05 80` 链路检测 + `05 90` 电量。
+    RedragonM690,
+    /// 华硕 ROG Pelta 无线耳机：`CC 12 07` 电量 + `CC 12 08` 充电态。
+    RogPelta,
+    /// Zebronics 无线鼠标：零写入 `GetFeature(0x06)` → `buf[5]` 电量。
+    ZebronicsF6,
+    /// Jabra Link 380 / 390：GNP `05 04 00 <seq> 46 12 02`。
+    JabraGnp,
+    /// EPOS H3PRO Hybrid：107 字节 CRC8-EPOS 帧。
+    EposH3Pro { wired: bool },
+    /// JBL Quantum 810 / 910：零写入 `GetFeature(0x68)` 在线 + `GetFeature(0x49)` 电量。
+    JblFeature,
+    /// 杰理方案 2.4G 无线耳机：JL_RCSP TLV + CRC16-CCITT-FALSE。
+    JieliTlv,
 }
 
 #[derive(Clone, Copy)]
@@ -1192,6 +1218,401 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Gamepad,
         proto: ProtoKind::SInput,
     },
+    // ── 达摩鲨 Darmoshark & Waizowl 无线鼠标 ─────────────────
+    ProtoEntry {
+        name: "Waizowl OGM 8K",
+        vid: 0x1915,
+        pid: 0x0728,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NordicMouse { wireless: true },
+    },
+    ProtoEntry {
+        name: "Darmoshark Wireless Mouse",
+        vid: 0x1915,
+        pid: 0,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NordicMouse { wireless: true },
+    },
+    ProtoEntry {
+        name: "Darmoshark Wireless Mouse",
+        vid: 0x362d,
+        pid: 0,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NordicMouse { wireless: true },
+    },
+    ProtoEntry {
+        name: "Darmoshark Wireless Mouse",
+        vid: 0x0bda,
+        pid: 0,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NordicMouse { wireless: true },
+    },
+    ProtoEntry {
+        name: "Darmoshark M3 / M3S / N3",
+        vid: 0x248a,
+        pid: 0,
+        usage_page: 0x008c,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::KeychronTelink,
+    },
+    ProtoEntry {
+        name: "Darmoshark M3 V2 (8K)",
+        vid: 0x0bda,
+        pid: 0xffe0,
+        usage_page: 0xffc1,
+        usage: 0x0001,
+        mi: Some(4),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DarmosharkV2,
+    },
+    // ── 融源 F7 协议（WOB / Valkyrie / Akko·MonsGeek，与 gearhub/veekos/vgn_ry 零冲突）──
+    ProtoEntry {
+        name: "WOB Rainy S1",
+        vid: 0x3151,
+        pid: 0x5043,
+        usage_page: 0xffff,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RongYuanF7,
+    },
+    ProtoEntry {
+        name: "Valkyrie VK M3 Basic",
+        vid: 0x374a,
+        pid: 0x0331,
+        usage_page: 0xffff,
+        usage: 0x0002,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RongYuanF7,
+    },
+    ProtoEntry {
+        name: "Valkyrie Wireless",
+        vid: 0x374a,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0x0002,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RongYuanF7,
+    },
+    ProtoEntry {
+        name: "Akko / MonsGeek Wireless",
+        vid: 0x38ee,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0x0002,
+        mi: Some(2),
+        family: DeviceFamily::Keyboard,
+        proto: ProtoKind::RongYuanF7,
+    },
+    // ── 机械师 Machenike & 雷神 ThundeRobot ITON（精确 PID，与 369B:0234 零冲突）──
+    ProtoEntry {
+        name: "Machenike L8 MAX",
+        vid: 0x369b,
+        pid: 0x0123,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: false },
+    },
+    ProtoEntry {
+        name: "ThundeRobot ML9 mini",
+        vid: 0x369b,
+        pid: 0x00f3,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: false },
+    },
+    ProtoEntry {
+        name: "ThundeRobot ML9 mini",
+        vid: 0x369b,
+        pid: 0x0114,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: false },
+    },
+    ProtoEntry {
+        name: "ThundeRobot ML903 NearLink",
+        vid: 0x369b,
+        pid: 0x0024,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: true },
+    },
+    ProtoEntry {
+        name: "ThundeRobot ML903 NearLink",
+        vid: 0x369b,
+        pid: 0x0023,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: true },
+    },
+    ProtoEntry {
+        name: "ThundeRobot X7s Pro Max",
+        vid: 0x3973,
+        pid: 0x0212,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: false },
+    },
+    ProtoEntry {
+        name: "ThundeRobot X7s Pro Max",
+        vid: 0x3973,
+        pid: 0x0213,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MachenikeIton { prefer_50: false },
+    },
+    // ── INCOTT / 联想拯救者 / 红龙 / ROG Pelta / Zebronics ───
+    ProtoEntry {
+        name: "INCOTT Wireless Mouse",
+        vid: 0x093a,
+        pid: 0x522c,
+        usage_page: 0xff05,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Incott09,
+    },
+    ProtoEntry {
+        name: "INCOTT Wireless Mouse",
+        vid: 0x093a,
+        pid: 0x622c,
+        usage_page: 0xff05,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Incott09,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X S",
+        vid: 0x17ef,
+        pid: 0x61de,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X S",
+        vid: 0x17ef,
+        pid: 0x61dd,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X SE",
+        vid: 0x17ef,
+        pid: 0x61db,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X SE",
+        vid: 0x17ef,
+        pid: 0x61da,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X L",
+        vid: 0x17ef,
+        pid: 0x62de,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X L",
+        vid: 0x17ef,
+        pid: 0x62dd,
+        usage_page: 0x0001,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6x,
+    },
+    ProtoEntry {
+        name: "Lenovo Wireless VoIP Headset",
+        vid: 0x17ef,
+        pid: 0xa07d,
+        usage_page: 0,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::LenovoVoip,
+    },
+    ProtoEntry {
+        name: "Redragon M690 PRO",
+        vid: 0x258a,
+        pid: 0x002f,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: Some(1),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RedragonM690,
+    },
+    ProtoEntry {
+        name: "ASUS ROG Pelta",
+        vid: 0x0b05,
+        pid: 0x1b84,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RogPelta,
+    },
+    ProtoEntry {
+        name: "Zebronics Wireless Mouse",
+        vid: 0x3554,
+        pid: 0xfc0a,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ZebronicsF6,
+    },
+    // ── 专业音频品牌（Jabra / EPOS / JBL Feature / 杰理方案耳机）──
+    ProtoEntry {
+        name: "Jabra Link 380",
+        vid: 0x0b0e,
+        pid: 0x24c7,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "Jabra Link 380",
+        vid: 0x0b0e,
+        pid: 0x24c8,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "Jabra Link 380",
+        vid: 0x0b0e,
+        pid: 0x24c9,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "Jabra Link 380",
+        vid: 0x0b0e,
+        pid: 0x24ca,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "Jabra Link 380",
+        vid: 0x0b0e,
+        pid: 0x24e9,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "Jabra Link 390",
+        vid: 0x0b0e,
+        pid: 0x2e57,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JabraGnp,
+    },
+    ProtoEntry {
+        name: "EPOS H3PRO Hybrid",
+        vid: 0x1395,
+        pid: 0x0303,
+        usage_page: 0xffff,
+        usage: 0x0001,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::EposH3Pro { wired: false },
+    },
+    ProtoEntry {
+        name: "EPOS H3PRO Hybrid",
+        vid: 0x1395,
+        pid: 0x0101,
+        usage_page: 0xffff,
+        usage: 0x0001,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::EposH3Pro { wired: true },
+    },
+    ProtoEntry {
+        name: "JBL Quantum 810",
+        vid: 0x0ecb,
+        pid: 0x2069,
+        usage_page: 0xff13,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JblFeature,
+    },
+    ProtoEntry {
+        name: "Jieli Wireless Headset",
+        vid: 0x3654,
+        pid: 0,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JieliTlv,
+    },
 ];
 
 fn path_has_mi(path: &str, expected: u8) -> bool {
@@ -1241,6 +1662,21 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
         ProtoKind::NvidiaShield => i.output_len >= 33 && i.input_len >= 33,
         ProtoKind::AmazonLuna => i.input_len >= 2,
         ProtoKind::Steam2025 | ProtoKind::SInput => i.input_len >= 3,
+        ProtoKind::DarmosharkV2 => i.output_len == 64 && i.input_len == 64,
+        ProtoKind::RongYuanF7 => i.feature_len >= 64,
+        ProtoKind::MachenikeIton { .. } => i.output_len >= 3 && i.input_len >= 3,
+        ProtoKind::Incott09 => i.feature_len >= 9,
+        ProtoKind::LenovoM6x => {
+            i.usage == 0 && matches!(i.output_len, 32 | 33) && matches!(i.input_len, 32 | 33)
+        }
+        ProtoKind::LenovoVoip => i.feature_len >= 61 && i.input_len >= 8,
+        ProtoKind::RedragonM690 => i.feature_len >= 8,
+        ProtoKind::RogPelta => i.output_len == 64 && i.input_len == 64,
+        ProtoKind::ZebronicsF6 => i.feature_len >= 6,
+        ProtoKind::JabraGnp => i.output_len >= 64 && i.input_len >= 9,
+        ProtoKind::EposH3Pro { .. } => i.output_len >= 107 && i.input_len >= 19,
+        ProtoKind::JblFeature => i.feature_len >= 2,
+        ProtoKind::JieliTlv => i.output_len >= 64 && i.input_len >= 14,
     }
 }
 
@@ -1937,6 +2373,312 @@ fn parse_sinput(buf: &[u8]) -> Option<Parsed> {
     Some(exact_battery(buf[2], Some(buf[1] == 2), None))
 }
 
+fn parse_darmoshark_v2(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 22 || buf[0] != 0xb6 || buf[1] != 0x05 {
+        return None;
+    }
+    let p = buf[20];
+    let pct = p & 0x7f;
+    if pct > 100 {
+        return None;
+    }
+    Some(exact_battery(pct, Some((p & 0x80) != 0), None))
+}
+
+fn parse_rongyuan_f7(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 7 {
+        return None;
+    }
+    let d = if buf.len() >= 8
+        && matches!(buf[0], 0x00 | 0x03)
+        && ((buf[5] == 0x01 && buf[7] == 0x01)
+            || (buf[1] <= 0x01 && buf[6] == 0x01 && (1..=3).contains(&buf[7])))
+    {
+        &buf[1..]
+    } else if (buf[4] == 0x01 && buf[6] == 0x01)
+        || (buf[0] <= 0x01 && buf[5] == 0x01 && (1..=3).contains(&buf[6]))
+    {
+        buf
+    } else {
+        return None;
+    };
+    if d.len() < 7 {
+        return None;
+    }
+    if d[4] == 0x01 && d[6] == 0x01 {
+        if d[1] > 100 || d[3] > 1 || (d[1] == 0 && d[3] == 0) {
+            return None;
+        }
+        return Some(exact_battery(d[1], Some(d[3] == 1), None));
+    }
+    if d[0] <= 0x01 && d[5] == 0x01 {
+        if d[6] == 0x02 || (d[6] == 0x03 && d[4] == 0 && (1..=100).contains(&d[2])) {
+            if d[4] != 0 {
+                return Some(Parsed::Offline);
+            }
+            return (1..=100).contains(&d[2]).then(|| exact_battery(d[2], Some(false), None));
+        }
+        if d[6] == 0x01 || d[6] == 0x03 {
+            if d[3] != 0 {
+                return Some(Parsed::Offline);
+            }
+            return (1..=100).contains(&d[1]).then(|| exact_battery(d[1], Some(false), None));
+        }
+    }
+    None
+}
+
+fn parse_machenike_iton(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 3 {
+        return None;
+    }
+    let p = if buf[0] == 0xa1 && buf.len() >= 3 { &buf[1..] } else { buf };
+    if p[0] == 0x50 && p.len() >= 2 {
+        let ws = p[1];
+        if ws == 0x00 {
+            return Some(Parsed::Offline);
+        }
+        let mut bat = None;
+        if p.len() >= 5 && p[2] == 0x03 {
+            let end = (4 + usize::from(p[3])).min(p.len());
+            if end >= 8 && p[4] == 0x02 && p[5] == 0x04 && p[6] == 0x25 {
+                bat = Some(p[7]);
+            }
+            if bat.is_none() {
+                for k in 4..end.saturating_sub(2) {
+                    if p[k] == 0x02 && p[k + 1] == 0x25 {
+                        bat = Some(p[k + 2]);
+                        break;
+                    }
+                }
+            }
+            if bat.is_none() {
+                for k in 4..end.saturating_sub(1) {
+                    if p[k] == 0x25 && (p[k + 1] == 0xbc || (1..=100).contains(&p[k + 1])) {
+                        bat = Some(p[k + 1]);
+                        break;
+                    }
+                }
+            }
+        }
+        return match bat {
+            Some(0xbc) => Some(estimated_battery(100, Some(true))),
+            Some(v @ 1..=100) => Some(exact_battery(v, Some(ws == 0x02), None)),
+            _ if ws == 0x02 => Some(estimated_battery(100, Some(true))),
+            _ => None,
+        };
+    }
+    if p.len() >= 3 && p[0] == 0x02 {
+        let bat = if p[1] == 0x25 {
+            Some(p[2])
+        } else {
+            (0..p.len().saturating_sub(2)).find_map(|k| (p[k] == 0x02 && p[k + 1] == 0x25).then(|| p[k + 2]))
+        };
+        return match bat {
+            Some(0xbc) => Some(estimated_battery(100, Some(true))),
+            Some(v @ 1..=100) => Some(exact_battery(v, Some(false), None)),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn parse_incott09(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 3 || buf[0] != 0x09 {
+        return None;
+    }
+    if buf[1] == 0x89 {
+        if buf.len() < 9 || buf[8] != 0x5a || !(1..=100).contains(&buf[2]) {
+            return None;
+        }
+        return Some(exact_battery(buf[2], Some(false), None));
+    }
+    let d = &buf[1..];
+    if d.len() >= 7 && d[0] <= 1 && (1..=100).contains(&d[1]) && d[2] <= 5 && d[3] <= 6 && d[5] == 0 && d[6] == 0 {
+        return Some(exact_battery(d[1], Some(d[0] != 0), None));
+    }
+    let pct = d[0] & 0x7f;
+    (1..=100).contains(&pct).then(|| exact_battery(pct, Some((d[0] & 0x80) != 0), None))
+}
+
+fn parse_lenovo_m6x(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 6 {
+        return None;
+    }
+    let r = if buf[0] == 0x00
+        && ((buf.len() >= 33 && matches!(buf[1], 0x10 | 0xc0)) || (buf.len() >= 7 && buf[1] == 0xc0))
+    {
+        &buf[1..]
+    } else {
+        buf
+    };
+    let (online, bat, chg) = if r[0] == 0x10 && r.len() >= 32 && r[1] == 0x00 && r[14] <= 1 {
+        (r[14], r[13], r[12])
+    } else if r[0] == 0xc0 && r.len() >= 6 {
+        (r[1], r[2], r[3])
+    } else {
+        return None;
+    };
+    if online == 0 {
+        return Some(Parsed::Offline);
+    }
+    if chg > 2 || bat > 100 || (bat == 0 && chg == 0) {
+        return None;
+    }
+    Some(exact_battery(bat, Some(chg == 1), None))
+}
+
+fn parse_lenovo_voip(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 8 || buf[0] != 0x27 || buf[1] != 0x01 {
+        return None;
+    }
+    if buf[2] != 0 {
+        return Some(Parsed::Offline);
+    }
+    (buf[7] <= 100).then(|| exact_battery(buf[7], Some(false), None))
+}
+
+fn parse_rog_pelta_batt(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() != 64 || buf[0] != 0xcc {
+        return None;
+    }
+    let echoed = buf[1] == 0x12 && buf[2] == 0x07 && buf[3] == 0 && buf[4] == 0;
+    if (buf[1] == 0xff && buf[2] == 0xaa) || (echoed && buf[5] == 0xff && buf[6] == 0xaa) {
+        return Some(Parsed::Offline);
+    }
+    if !echoed || buf[6] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[6], None, None))
+}
+
+fn parse_rog_pelta_charge(buf: &[u8]) -> Option<bool> {
+    if buf.len() == 64 && buf[0] == 0xcc && buf[1] == 0x12 && buf[2] == 0x08 && buf[3] == 0 && buf[4] == 0 && buf[5] <= 1 {
+        Some(buf[5] != 0)
+    } else {
+        None
+    }
+}
+
+fn parse_jabra_gnp(buf: &[u8], seq: u8) -> Option<Parsed> {
+    if buf.len() < 9
+        || buf[0] != 0x05
+        || buf[1] != 0x00
+        || buf[2] != 0x04
+        || buf[3] != seq
+        || (buf[4] & 0xc0) != 0xc0
+        || buf[5] != 0x12
+        || buf[6] != 0x02
+    {
+        return None;
+    }
+    let flen = usize::from(buf[4] & 0x3f);
+    if flen < 8 || flen + 1 > buf.len() || buf[8] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[8], Some((buf[7] & 0x01) != 0), None))
+}
+
+fn crc8_epos(data: &[u8]) -> u8 {
+    let mut crc = 0xffu8;
+    for &byte in data {
+        crc ^= byte;
+        for _ in 0..8 {
+            crc = if (crc & 0x80) != 0 { (crc << 1) ^ 0x07 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+fn build_epos_h3pro(wired: bool, len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len.max(107)];
+    out[0] = 0x01;
+    out[1] = 0xeb;
+    out[2] = 0xfe;
+    out[3] = 0x01;
+    out[5] = 0x04;
+    out[7] = if wired { 0x01 } else { 0x05 };
+    out[9] = 0x04;
+    out[13] = 0x12;
+    out[15] = 0x03;
+    out[11] = crc8_epos(&out[13..17]);
+    out
+}
+
+fn parse_epos_h3pro(buf: &[u8], wired: bool) -> Option<Parsed> {
+    if buf.len() < 19 || buf[0] != 0x01 || buf[1] != 0xeb || buf[2] != 0xfe || buf[5] != 0x04 || buf[6] != 0x00 {
+        return None;
+    }
+    let target = u16::from_le_bytes([buf[7], buf[8]]);
+    if !wired && target == 0x0001 {
+        return Some(Parsed::Offline);
+    }
+    let expected = if wired { 0x0000 } else { 0x0004 };
+    if target != expected {
+        return None;
+    }
+    let plen = u16::from_le_bytes([buf[9], buf[10]]);
+    if plen < 6 || buf[13] != 0x12 || buf[14] != 0x00 || buf[15] != 0x03 || buf[16] != 0x00 || buf[17] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[17], Some(false), None))
+}
+
+fn crc16_ccitt_false(data: &[u8]) -> u16 {
+    let mut crc = 0xffffu16;
+    for &byte in data {
+        crc ^= u16::from(byte) << 8;
+        for _ in 0..8 {
+            crc = if (crc & 0x8000) != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+        }
+    }
+    crc
+}
+
+fn build_jieli_tlv(seq: u8, target: u8, tlv_type: u8, len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len.clamp(64, 65)];
+    out[1] = 0xfe;
+    out[2] = seq;
+    out[3] = target;
+    out[5] = 0x02;
+    out[8] = 0x02;
+    out[10] = tlv_type;
+    let crc = crc16_ccitt_false(&out[1..12]);
+    out[12] = (crc >> 8) as u8;
+    out[13] = (crc & 0xff) as u8;
+    out
+}
+
+fn parse_jieli_tlv(buf: &[u8], expected_seq: u8) -> Option<Parsed> {
+    if buf.len() < 14 || buf[1] != 0xfe || buf[2] != expected_seq {
+        return None;
+    }
+    let plen = usize::from(u16::from_le_bytes([buf[8], buf[9]]));
+    if 10 + plen + 2 > buf.len() {
+        return None;
+    }
+    let calc = crc16_ccitt_false(&buf[1..10 + plen]);
+    let got = u16::from_be_bytes([buf[10 + plen], buf[11 + plen]]);
+    if calc != got {
+        return None;
+    }
+    let mut pos = 10;
+    let end = 10 + plen;
+    while pos + 2 <= end {
+        let t = buf[pos];
+        let l = usize::from(buf[pos + 1]);
+        pos += 2;
+        if pos + l > end {
+            break;
+        }
+        if t == 0x01 && l >= 1 && buf[pos] <= 100 {
+            return Some(exact_battery(buf[pos], Some(false), None));
+        }
+        pos += l;
+    }
+    None
+}
+
 fn read_passive(i: &HidInterface, mut parse: impl FnMut(&[u8]) -> Option<Parsed>) -> Result<Parsed, String> {
     let mut dev = HidDevice::open_read_only(i)?;
     let deadline = Instant::now() + Duration::from_millis(500);
@@ -2393,6 +3135,192 @@ fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
         ProtoKind::AmazonLuna => read_passive(i, parse_amazon_luna),
         ProtoKind::Steam2025 => read_passive(i, parse_steam_2025),
         ProtoKind::SInput => read_passive(i, parse_sinput),
+        ProtoKind::DarmosharkV2 => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; 64];
+            req[0] = 0xb5;
+            req[1] = 0x05;
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_darmoshark_v2(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_darmoshark_v2(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::RongYuanF7 => {
+            let flen = usize::from(i.feature_len).clamp(64, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let off = usize::from(flen >= 65);
+            for rid in [0x00u8, 0x03u8] {
+                let mut req = vec![0u8; flen];
+                if off == 1 {
+                    req[0] = rid;
+                }
+                req[off] = 0xf7;
+                req[off + 7] = 0x08;
+                if ch.send(&req, 300).is_err() {
+                    continue;
+                }
+                std::thread::sleep(Duration::from_millis(45));
+                if let Ok(resp) = ch.receive(rid, 300) {
+                    if let Some(parsed) = parse_rongyuan_f7(&resp) {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::MachenikeIton { prefer_50 } => {
+            let mut dev = HidDevice::open(i)?;
+            let olen = usize::from(i.output_len).clamp(3, 65);
+            let cmds = if prefer_50 { [0x50u8, 0x02u8] } else { [0x02u8, 0x50u8] };
+            for cmd in cmds {
+                let mut req = vec![0u8; olen];
+                req[0] = 0xa0;
+                req[1] = cmd;
+                if let Some(resp) = dev.transact(&req, QUERY_TIMEOUT_MS, |r| parse_machenike_iton(r).is_some()) {
+                    if let Some(parsed) = parse_machenike_iton(&resp) {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::Incott09 => {
+            let flen = usize::from(i.feature_len).clamp(9, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x09;
+            req[1] = 0x89;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(40));
+            let resp = ch.receive(0x09, 300)?;
+            parse_incott09(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::LenovoM6x => {
+            let mut dev = HidDevice::open(i)?;
+            let olen = usize::from(i.output_len);
+            let mut req = vec![0u8; olen];
+            req[usize::from(olen == 33)] = 0x10;
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_lenovo_m6x(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_lenovo_m6x(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::LenovoVoip => {
+            let flen = usize::from(i.feature_len).clamp(61, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x24;
+            req[1] = 0x01;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(30));
+            let mut dev = HidDevice::open_read_only(i)?;
+            let deadline = Instant::now() + Duration::from_millis(400);
+            for _ in 0..8 {
+                let Some(left) = deadline.checked_duration_since(Instant::now()) else { break; };
+                let Some(frame) = dev.read_report(left.as_millis().max(1) as u32) else { break; };
+                if let Some(parsed) = parse_lenovo_voip(&frame) {
+                    return Ok(parsed);
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::RedragonM690 => {
+            let flen = usize::from(i.feature_len).clamp(8, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x05;
+            req[1] = 0x80;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(30));
+            let link = ch.receive(0x05, 300)?;
+            if link.len() < 3 || link[0] != 0x05 || link[1] != 0x80 || link[2] != 1 {
+                return Ok(Parsed::Offline);
+            }
+            req[1] = 0x90;
+            ch.send(&req, 300)?;
+            for _ in 0..3 {
+                std::thread::sleep(Duration::from_millis(30));
+                if let Ok(resp) = ch.receive(0x05, 300) {
+                    if resp.len() >= 4
+                        && resp[0] == 0x05
+                        && resp[1] == 0x90
+                        && resp[2] == 0x11
+                        && (1..=100).contains(&resp[3])
+                    {
+                        return Ok(exact_battery(resp[3], None, None));
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::RogPelta => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; 64];
+            req[0] = 0xcc;
+            req[1] = 0x12;
+            req[2] = 0x07;
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_rog_pelta_batt(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            let mut parsed = parse_rog_pelta_batt(&resp).ok_or(UNAVAILABLE)?;
+            if let Parsed::Battery(ref mut b) = parsed {
+                req[2] = 0x08;
+                if let Some(cr) = dev.transact(&req, 250, |r| parse_rog_pelta_charge(r).is_some()) {
+                    b.charging = parse_rog_pelta_charge(&cr);
+                }
+            }
+            Ok(parsed)
+        }
+        ProtoKind::ZebronicsF6 => {
+            let flen = usize::from(i.feature_len).clamp(6, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let resp = ch.receive(0x06, 300)?;
+            if resp.len() >= 6 && resp[0] == 0x06 && (1..=100).contains(&resp[5]) {
+                Ok(exact_battery(resp[5], None, None))
+            } else {
+                Err(UNAVAILABLE.into())
+            }
+        }
+        ProtoKind::JabraGnp => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            const SEQ: u8 = 0x20;
+            req[..7].copy_from_slice(&[0x05, 0x04, 0x00, SEQ, 0x46, 0x12, 0x02]);
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_jabra_gnp(r, SEQ).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_jabra_gnp(&resp, SEQ).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::EposH3Pro { wired } => {
+            let mut dev = HidDevice::open(i)?;
+            let req = build_epos_h3pro(wired, usize::from(i.output_len));
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_epos_h3pro(r, wired).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_epos_h3pro(&resp, wired).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::JblFeature => {
+            let flen = usize::from(i.feature_len).clamp(2, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let online = ch.receive(0x68, 300)?;
+            if online.len() < 2 || online[0] != 0x68 {
+                return Err(UNAVAILABLE.into());
+            }
+            if online[1] != 1 {
+                return Ok(Parsed::Offline);
+            }
+            let batt = ch.receive(0x49, 300)?;
+            if batt.len() >= 2 && batt[0] == 0x49 && (1..=100).contains(&batt[1]) {
+                Ok(estimated_battery(batt[1], None))
+            } else {
+                Err(UNAVAILABLE.into())
+            }
+        }
+        ProtoKind::JieliTlv => {
+            let mut dev = HidDevice::open(i)?;
+            let req = build_jieli_tlv(1, 0x11, 0x01, usize::from(i.output_len));
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_jieli_tlv(r, 1).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_jieli_tlv(&resp, 1).ok_or_else(|| UNAVAILABLE.into())
+        }
     }
 }
 
@@ -2782,5 +3710,84 @@ mod tests {
         assert_eq!(parse_steam_2025(&[0x43, 2, 71]), Some(exact_battery(71, Some(true), None)));
         assert_eq!(parse_sinput(&[0x01, 2, 42]), Some(exact_battery(42, Some(true), None)));
         assert_eq!(parse_sinput(&[0x01, 3, 0]), Some(exact_battery(100, Some(false), None)));
+    }
+
+    #[test]
+    fn batch4_domestic_and_audio_parsers_and_conflict_gates_work() {
+        let mut dv2 = [0u8; 22];
+        dv2[0] = 0xb6;
+        dv2[1] = 0x05;
+        dv2[20] = 0x80 | 63;
+        assert_eq!(parse_darmoshark_v2(&dv2), Some(exact_battery(63, Some(true), None)));
+
+        assert_eq!(
+            parse_rongyuan_f7(&[0x00, 0x00, 77, 0x00, 0x01, 0x01, 0x00, 0x01]),
+            Some(exact_battery(77, Some(true), None))
+        );
+        assert_eq!(
+            parse_rongyuan_f7(&[0x01, 0x00, 88, 0x00, 0x00, 0x01, 0x02]),
+            Some(exact_battery(88, Some(false), None))
+        );
+
+        assert_eq!(
+            parse_machenike_iton(&[0xa1, 0x50, 0x01, 0x03, 0x05, 0x02, 0x04, 0x25, 83]),
+            Some(exact_battery(83, Some(false), None))
+        );
+        assert_eq!(parse_machenike_iton(&[0xa1, 0x50, 0x00]), Some(Parsed::Offline));
+        assert_eq!(parse_machenike_iton(&[0xa1, 0x02, 0x25, 0xbc]), Some(estimated_battery(100, Some(true))));
+
+        assert_eq!(
+            parse_incott09(&[0x09, 0x89, 71, 0, 0, 0, 0, 0, 0x5a]),
+            Some(exact_battery(71, Some(false), None))
+        );
+        assert_eq!(parse_lenovo_m6x(&[0xc0, 1, 64, 1, 0, 0]), Some(exact_battery(64, Some(true), None)));
+        assert_eq!(parse_lenovo_m6x(&[0xc0, 0, 0, 0, 0, 0]), Some(Parsed::Offline));
+        assert_eq!(parse_lenovo_voip(&[0x27, 0x01, 0, 0, 0, 0, 0, 52]), Some(exact_battery(52, Some(false), None)));
+
+        let mut pelta = [0u8; 64];
+        pelta[..7].copy_from_slice(&[0xcc, 0x12, 0x07, 0, 0, 0, 91]);
+        assert_eq!(parse_rog_pelta_batt(&pelta), Some(exact_battery(91, None, None)));
+        pelta[2] = 0x08;
+        pelta[5] = 1;
+        assert_eq!(parse_rog_pelta_charge(&pelta), Some(true));
+
+        assert_eq!(
+            parse_jabra_gnp(&[0x05, 0x00, 0x04, 0x20, 0xc8, 0x12, 0x02, 0x01, 86], 0x20),
+            Some(exact_battery(86, Some(true), None))
+        );
+
+        let epos_req = build_epos_h3pro(false, 107);
+        assert_eq!(epos_req[11], crc8_epos(&epos_req[13..17]));
+        let mut epos_rep = [0u8; 19];
+        epos_rep[..18].copy_from_slice(&[
+            0x01, 0xeb, 0xfe, 0, 0, 0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0, 0, 0x12, 0x00, 0x03, 0x00, 69,
+        ]);
+        assert_eq!(parse_epos_h3pro(&epos_rep, false), Some(exact_battery(69, Some(false), None)));
+
+        let mut jl = vec![0u8; 16];
+        jl[1] = 0xfe;
+        jl[2] = 1;
+        jl[8] = 3; // plen = 3 (T=0x01, L=0x01, V=74)
+        jl[10] = 0x01;
+        jl[11] = 0x01;
+        jl[12] = 74;
+        let crc = crc16_ccitt_false(&jl[1..13]);
+        jl[13] = (crc >> 8) as u8;
+        jl[14] = (crc & 0xff) as u8;
+        assert_eq!(parse_jieli_tlv(&jl, 1), Some(exact_battery(74, Some(false), None)));
+        jl[14] ^= 0xff;
+        assert_eq!(parse_jieli_tlv(&jl, 1), None);
+
+        // 零冲突防回归：gearhub 3151:4026、thunderobot 369B:0234、rog FF01/FF02 均不能被误认领。
+        assert!(match_entry(&iface(0x3151, 0x4026, 0xffff, 0x0002, 2, (0, 0, 65))).is_none());
+        assert!(match_entry(&iface(0x369b, 0x0234, 0xffa0, 0x0002, 1, (64, 64, 0))).is_none());
+        assert_eq!(
+            match_entry(&iface(0x0b05, 0x1b84, 0xff00, 0x0001, 3, (64, 64, 0))).map(|e| e.name),
+            Some("ASUS ROG Pelta")
+        );
+        assert_eq!(
+            match_entry(&iface(0x38ee, 0x9999, 0xffff, 0x0002, 2, (0, 0, 65))).map(|e| e.name),
+            Some("Akko / MonsGeek Wireless")
+        );
     }
 }
