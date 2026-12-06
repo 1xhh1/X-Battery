@@ -39,6 +39,58 @@ enum ProtoKind {
     VaxeeFeature,
     /// 酷冷至尊 MM712 / MM731：`46 81` → `47 81 ... [10]=pct [11]=chg`。
     CoolerMasterMm,
+    /// 雷蛇 BlackShark V2 Pro 2020：Feature `FF 0A 00 FD 04 12 F1 02 05` → GetFeature `0xFF`。
+    RazerBsV2_2020,
+    /// 雷蛇 PA 系列无线耳机（BlackShark V2 Pro 2023 / V3 / Barracuda Pro / X 2022）：`PA` 唤醒 + `0x21`/`0x2A`。
+    RazerPaHeadset,
+    /// 赛睿 Arctis 1 Wireless / 7X / 7P：`06 12` → `[2]==1` 离线 / `[3]=pct`。
+    SteelSeriesArctis1,
+    /// 赛睿 Arctis 7 / Pro 2019：`06 14` 链路检测（`0x12AD`）+ `06 18` → `[2]=pct`。
+    SteelSeriesArctis7 { check_link: bool },
+    /// 赛睿 Arctis 9：`00 20` → `AA 01 .. <0x64..0x9A> <chg>`。
+    SteelSeriesArctis9,
+    /// 赛睿 Arctis Pro Wireless：`41 AA` 在线检测 + `40 AA` → `0..=4` × 25%。
+    SteelSeriesProWireless,
+    /// 赛睿 Arctis Nova Pro Wireless：`06 B0` → `[6]/8` 估算电量与 `[15]` 充/离线态。
+    SteelSeriesNovaPro,
+    /// 赛睿 Arctis Nova Elite：`01 B0` → `[6]=pct`、`[14]==1` 离线、`[15]==2` 充电。
+    SteelSeriesNovaElite,
+    /// 赛睿 Arctis GameBuds / GameBuds X：`00 B0` → 取在线左右耳较低电量。
+    SteelSeriesGameBuds,
+    /// HyperX Pulsefire Haste 2 Wireless：`50 02` → `51 02 <pct> <state> .. <mv LE>`。
+    HyperXHaste2,
+    /// HyperX Cloud III S：`0C 02 03 01 00 06/48` → 电量与充电态。
+    HyperXCloud3S,
+    /// HyperX Cloud Flight：`21 FF 05` → 电压曲线估算电量与充电态。
+    HyperXFlight,
+    /// Sinowealth 65B 公模无线鼠标（Glorious / WLmouse / G-Wolves / LAMZU / ThundeRobot X7s）：Feature `00 83`。
+    Sinowealth65B,
+    /// CompX 17 字节 Feature 变体（Endgame Gear XM2we / Pulsar X2 / AJAZZ AJ199 / i-Rocks）。
+    CompX17Feature,
+    /// Sony PULSE 3D：被动监听 `0xB0`。
+    SonyPulse3D,
+    /// Logitech Astro A50 Gen 5：`02 0C 03 00 06 0C` → `[6]=pct [8]=chg`。
+    LogiAstro,
+    /// Audeze Maxwell：`05 5D 04 00 D6 0C` → `[6]=pct`。
+    AudezeMaxwell,
+    /// JBL Quantum 910：被动监听 `0x08`。
+    JblQ910,
+    /// Alienware Pro Wireless Keyboard：Feature `00 0E A1` → `0E A1 <pct> <chg==4>`。
+    AlienwareKb,
+    /// NZXT Lift Elite Wireless：`4E 02 81 00 B0` → `4E 02 97` 电量/电压/充电态。
+    NzxtLiftElite,
+    /// MSI VERSA 300 Elite / VERSA PRO Wireless：`0F 20` / `0D B0 ... 05`。
+    MsiVersa { pro_mode: bool },
+    /// Finalmouse UltralightX：链路 `36` + 电量 `38`/`5` + 充电 `37`。
+    FinalmouseUlx,
+    /// NVIDIA SHIELD Controller 2017：`04 07` + `04 3A` 精确电量与充电态。
+    NvidiaShield,
+    /// Amazon Luna Wireless Controller：被动监听 `0x04`。
+    AmazonLuna,
+    /// Valve Steam Controller 2025（Proteus / Nereid）：被动监听 `0x43`。
+    Steam2025,
+    /// SInput 开源协议手柄（ProGCC 等）：被动监听 `0x01`。
+    SInput,
 }
 
 #[derive(Clone, Copy)]
@@ -493,6 +545,653 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Mouse,
         proto: ProtoKind::CoolerMasterMm,
     },
+    // ── 雷蛇 Razer 无线耳机（与现有 Kraken V4 `056C` 零冲突）──
+    ProtoEntry {
+        name: "Razer BlackShark V2 Pro (2020)",
+        vid: 0x1532,
+        pid: 0x0528,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerBsV2_2020,
+    },
+    ProtoEntry {
+        name: "Razer BlackShark V2 Pro (2023)",
+        vid: 0x1532,
+        pid: 0x0555,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    ProtoEntry {
+        name: "Razer BlackShark V2 Pro (2023)",
+        vid: 0x1532,
+        pid: 0x0556,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    ProtoEntry {
+        name: "Razer Barracuda Pro",
+        vid: 0x1532,
+        pid: 0x053a,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    ProtoEntry {
+        name: "Razer Barracuda X (2022)",
+        vid: 0x1532,
+        pid: 0x0536,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    ProtoEntry {
+        name: "Razer BlackShark Wireless",
+        vid: 0x1532,
+        pid: 0x0583,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    ProtoEntry {
+        name: "Razer BlackShark V3",
+        vid: 0x1532,
+        pid: 0x057a,
+        usage_page: 0xff14,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RazerPaHeadset,
+    },
+    // ── 赛睿 SteelSeries 全系无线耳机扩展（与 Nova 5/7/Arctis 7+ 零冲突）──
+    ProtoEntry {
+        name: "SteelSeries Arctis 1 Wireless",
+        vid: 0x1038,
+        pid: 0x12b3,
+        usage_page: 0xff43,
+        usage: 0x0202,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis1,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 1 Xbox",
+        vid: 0x1038,
+        pid: 0x12b6,
+        usage_page: 0xff43,
+        usage: 0x0202,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis1,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 7X",
+        vid: 0x1038,
+        pid: 0x12d7,
+        usage_page: 0xff43,
+        usage: 0x0202,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis1,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 7P",
+        vid: 0x1038,
+        pid: 0x12d5,
+        usage_page: 0xff43,
+        usage: 0x0202,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis1,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 7 (2018)",
+        vid: 0x1038,
+        pid: 0x12ad,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(5),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis7 { check_link: true },
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 7",
+        vid: 0x1038,
+        pid: 0x1260,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(5),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis7 { check_link: false },
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis Pro (2019)",
+        vid: 0x1038,
+        pid: 0x1252,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(5),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis7 { check_link: false },
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis 9",
+        vid: 0x1038,
+        pid: 0x12c2,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(0),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesArctis9,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis Pro Wireless",
+        vid: 0x1038,
+        pid: 0x1290,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(0),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesProWireless,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis Nova Pro",
+        vid: 0x1038,
+        pid: 0x12e0,
+        usage_page: 0xffc0,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesNovaPro,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis Nova Pro",
+        vid: 0x1038,
+        pid: 0x12e5,
+        usage_page: 0xffc0,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesNovaPro,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis Nova Elite",
+        vid: 0x1038,
+        pid: 0x2244,
+        usage_page: 0xffc0,
+        usage: 0,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesNovaElite,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis GameBuds",
+        vid: 0x1038,
+        pid: 0x230a,
+        usage_page: 0xffc0,
+        usage: 0x0001,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesGameBuds,
+    },
+    ProtoEntry {
+        name: "SteelSeries Arctis GameBuds X",
+        vid: 0x1038,
+        pid: 0x2317,
+        usage_page: 0xffc0,
+        usage: 0x0001,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SteelSeriesGameBuds,
+    },
+    // ── HyperX 极度未知（鼠标与新增耳机，与现有 hyperx.rs 零冲突）──
+    ProtoEntry {
+        name: "HyperX Pulsefire Haste 2 Wireless",
+        vid: 0x03f0,
+        pid: 0x0d97,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::HyperXHaste2,
+    },
+    ProtoEntry {
+        name: "HyperX Pulsefire Haste 2 Wireless",
+        vid: 0x03f0,
+        pid: 0x0f98,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::HyperXHaste2,
+    },
+    ProtoEntry {
+        name: "HyperX Cloud III S Wireless",
+        vid: 0x03f0,
+        pid: 0x02cc,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::HyperXCloud3S,
+    },
+    ProtoEntry {
+        name: "HyperX Cloud III S Wireless",
+        vid: 0x03f0,
+        pid: 0x06be,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::HyperXCloud3S,
+    },
+    ProtoEntry {
+        name: "HyperX Cloud Flight",
+        vid: 0x0951,
+        pid: 0x16c4,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::HyperXFlight,
+    },
+    ProtoEntry {
+        name: "HyperX Cloud Flight",
+        vid: 0x0951,
+        pid: 0x1723,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::HyperXFlight,
+    },
+    // ── Sinowealth 65B 公模无线鼠标（Glorious / WLmouse / G-Wolves / LAMZU / ThundeRobot）──
+    ProtoEntry {
+        name: "Glorious Model O Wireless",
+        vid: 0x258a,
+        pid: 0x2022,
+        usage_page: 0xffa0,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "WLmouse Beast X",
+        vid: 0x36a7,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "G-Wolves 8K Wireless Mouse",
+        vid: 0x33e4,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "LAMZU Maya X",
+        vid: 0x373e,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "LAMZU Inca",
+        vid: 0x37b0,
+        pid: 0,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "ThundeRobot X7s Pro",
+        vid: 0x3973,
+        pid: 0x0210,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "ThundeRobot X7s Ultra",
+        vid: 0x3973,
+        pid: 0x0214,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    ProtoEntry {
+        name: "ThundeRobot X7s Ultra",
+        vid: 0x3973,
+        pid: 0x0215,
+        usage_page: 0xffa0,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::Sinowealth65B,
+    },
+    // ── CompX 公模扩展（Hitscan / Endgame Gear / Pulsar / AJAZZ / i-Rocks / VXE / HECATE）──
+    ProtoEntry {
+        name: "Hitscan Hyperlight",
+        vid: 0x3770,
+        pid: 0,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Output,
+    },
+    ProtoEntry {
+        name: "VXE R1 Wireless",
+        vid: 0x3537,
+        pid: 0x2106,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Output,
+    },
+    ProtoEntry {
+        name: "HECATE G5M Pro / Ultra",
+        vid: 0x35bb,
+        pid: 0xd013,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Output,
+    },
+    ProtoEntry {
+        name: "HECATE G5M Ultra",
+        vid: 0x35bb,
+        pid: 0xd017,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Output,
+    },
+    ProtoEntry {
+        name: "HECATE G2M Pro",
+        vid: 0x35bb,
+        pid: 0xd011,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Output,
+    },
+    ProtoEntry {
+        name: "Endgame Gear XM2we",
+        vid: 0x3367,
+        pid: 0x1961,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Feature,
+    },
+    ProtoEntry {
+        name: "Pulsar X2 / AJAZZ AJ199",
+        vid: 0x25a7,
+        pid: 0xfa7c,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Feature,
+    },
+    ProtoEntry {
+        name: "Pulsar X2 / AJAZZ AJ199",
+        vid: 0x25a7,
+        pid: 0xfa7b,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Feature,
+    },
+    ProtoEntry {
+        name: "i-Rocks M31R",
+        vid: 0x14a5,
+        pid: 0,
+        usage_page: 0xff02,
+        usage: 0x0002,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CompX17Feature,
+    },
+    // ── 国际大牌独立只读外设（Sony / Astro / Audeze / JBL / Alienware / NZXT / MSI / Finalmouse）──
+    ProtoEntry {
+        name: "Sony PULSE 3D",
+        vid: 0x054c,
+        pid: 0x0d5e,
+        usage_page: 0xff01,
+        usage: 0x0020,
+        mi: Some(3),
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::SonyPulse3D,
+    },
+    ProtoEntry {
+        name: "Logitech Astro A50 Gen 5",
+        vid: 0x046d,
+        pid: 0x0b1c,
+        usage_page: 0xff32,
+        usage: 0x0074,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::LogiAstro,
+    },
+    ProtoEntry {
+        name: "Audeze Maxwell",
+        vid: 0x3329,
+        pid: 0x4b19,
+        usage_page: 0xff13,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::AudezeMaxwell,
+    },
+    ProtoEntry {
+        name: "Audeze Maxwell",
+        vid: 0x3329,
+        pid: 0x4b1a,
+        usage_page: 0xff13,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::AudezeMaxwell,
+    },
+    ProtoEntry {
+        name: "JBL Quantum 910",
+        vid: 0x0ecb,
+        pid: 0x2088,
+        usage_page: 0xff13,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::JblQ910,
+    },
+    ProtoEntry {
+        name: "Alienware Pro Wireless Keyboard",
+        vid: 0x413c,
+        pid: 0x211d,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Keyboard,
+        proto: ProtoKind::AlienwareKb,
+    },
+    ProtoEntry {
+        name: "NZXT Lift Elite Wireless",
+        vid: 0x1e71,
+        pid: 0x2101,
+        usage_page: 0xffca,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NzxtLiftElite,
+    },
+    ProtoEntry {
+        name: "MSI VERSA 300 Elite Wireless",
+        vid: 0x0db0,
+        pid: 0x9e22,
+        usage_page: 0xff0d,
+        usage: 0x00b0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MsiVersa { pro_mode: false },
+    },
+    ProtoEntry {
+        name: "MSI VERSA PRO Wireless",
+        vid: 0x0db0,
+        pid: 0x1fc6,
+        usage_page: 0x00ff,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::MsiVersa { pro_mode: true },
+    },
+    ProtoEntry {
+        name: "Finalmouse UltralightX",
+        vid: 0x361d,
+        pid: 0x0100,
+        usage_page: 0xff00,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::FinalmouseUlx,
+    },
+    // ── 主机与开源手柄补全（SHIELD / Luna / Steam 2025 / SInput）──
+    ProtoEntry {
+        name: "NVIDIA SHIELD Controller",
+        vid: 0x0955,
+        pid: 0x7214,
+        usage_page: 0,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::NvidiaShield,
+    },
+    ProtoEntry {
+        name: "Amazon Luna Controller",
+        vid: 0x0171,
+        pid: 0x0419,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::AmazonLuna,
+    },
+    ProtoEntry {
+        name: "Steam Controller (Proteus)",
+        vid: 0x28de,
+        pid: 0x1304,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::Steam2025,
+    },
+    ProtoEntry {
+        name: "Steam Controller (Nereid)",
+        vid: 0x28de,
+        pid: 0x1305,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::Steam2025,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x2e8a,
+        pid: 0x10c6,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x2e8a,
+        pid: 0x10df,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x2e8a,
+        pid: 0x10dd,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x2e8a,
+        pid: 0x10e0,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x2e8a,
+        pid: 0x10e5,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
+    ProtoEntry {
+        name: "SInput Controller",
+        vid: 0x38d2,
+        pid: 0x1014,
+        usage_page: 0x0001,
+        usage: 0x0005,
+        mi: None,
+        family: DeviceFamily::Gamepad,
+        proto: ProtoKind::SInput,
+    },
 ];
 
 fn path_has_mi(path: &str, expected: u8) -> bool {
@@ -518,14 +1217,42 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
         ProtoKind::CompX17Output => i.output_len == 17 && i.input_len == 17,
         ProtoKind::VaxeeFeature => i.feature_len >= 64,
         ProtoKind::CoolerMasterMm => i.output_len >= 4 && i.input_len >= 12,
+        ProtoKind::RazerBsV2_2020 => i.feature_len >= 64,
+        ProtoKind::RazerPaHeadset => i.output_len >= 64 && i.input_len >= 16,
+        ProtoKind::SteelSeriesArctis1 | ProtoKind::SteelSeriesArctis7 { .. } | ProtoKind::SteelSeriesArctis9 => {
+            i.output_len >= 8 && i.input_len >= 4
+        }
+        ProtoKind::SteelSeriesProWireless => i.output_len >= 31 && i.input_len >= 1,
+        ProtoKind::SteelSeriesNovaPro | ProtoKind::SteelSeriesNovaElite => i.output_len >= 64 && i.input_len >= 16,
+        ProtoKind::SteelSeriesGameBuds => i.output_len >= 64 && i.input_len >= 7,
+        ProtoKind::HyperXHaste2 => i.output_len >= 52 && i.input_len >= 8,
+        ProtoKind::HyperXCloud3S => i.output_len >= 64 && i.input_len >= 7,
+        ProtoKind::HyperXFlight => i.output_len >= 20 && i.input_len >= 15,
+        ProtoKind::Sinowealth65B => i.feature_len >= 64,
+        ProtoKind::CompX17Feature => i.feature_len >= 17,
+        ProtoKind::SonyPulse3D => i.input_len >= 5,
+        ProtoKind::LogiAstro => i.output_len >= 64 && i.input_len >= 9,
+        ProtoKind::AudezeMaxwell => i.output_len >= 64 && i.input_len >= 7,
+        ProtoKind::JblQ910 => i.input_len >= 2,
+        ProtoKind::AlienwareKb => i.feature_len >= 65,
+        ProtoKind::NzxtLiftElite => i.output_len >= 64 && i.input_len >= 23,
+        ProtoKind::MsiVersa { .. } => i.output_len >= 64 && i.input_len >= 10,
+        ProtoKind::FinalmouseUlx => i.output_len >= 64 && i.input_len >= 6,
+        ProtoKind::NvidiaShield => i.output_len >= 33 && i.input_len >= 33,
+        ProtoKind::AmazonLuna => i.input_len >= 2,
+        ProtoKind::Steam2025 | ProtoKind::SInput => i.input_len >= 3,
     }
 }
 
 fn match_entry(i: &HidInterface) -> Option<&'static ProtoEntry> {
     TABLE.iter().find(|entry| {
         i.vendor_id == entry.vid
-            && i.product_id == entry.pid
-            && (entry.usage_page == 0 || i.usage_page == entry.usage_page)
+            && (entry.pid == 0 || i.product_id == entry.pid)
+            && match entry.usage_page {
+                0 => true,
+                0xffff => i.usage_page >= 0xff00,
+                up => i.usage_page == up,
+            }
             && (entry.usage == 0 || i.usage == entry.usage)
             && entry.mi.is_none_or(|mi| path_has_mi(&i.path, mi))
             && capacities_match(entry.proto, i)
@@ -824,6 +1551,415 @@ fn parse_cooler_master_mm(buf: &[u8]) -> Option<Parsed> {
     Some(exact_battery(d[10], Some(d[11] != 0), None))
 }
 
+fn interpolate_mv_curve(mv: u16, curve_mv: &[u16], curve_pct: &[u8]) -> u8 {
+    if mv <= curve_mv[0] {
+        return curve_pct[0];
+    }
+    let last = curve_mv.len() - 1;
+    if mv >= curve_mv[last] {
+        return curve_pct[last];
+    }
+    for idx in 0..last {
+        if mv <= curve_mv[idx + 1] {
+            let num = u32::from(mv - curve_mv[idx]) * u32::from(curve_pct[idx + 1] - curve_pct[idx]);
+            let den = u32::from(curve_mv[idx + 1] - curve_mv[idx]);
+            let pct = u32::from(curve_pct[idx]) + (num + den / 2) / den;
+            return pct.min(100) as u8;
+        }
+    }
+    100
+}
+
+fn parse_razer_bsv2_2020(buf: &[u8]) -> Option<Parsed> {
+    const PREFIX: [u8; 9] = [0xff, 0x0f, 0x05, 0xfe, 0x12, 0x04, 0x1f, 0x08, 0x05];
+    if buf.len() < 15 || !buf.starts_with(&PREFIX) || buf[14] > 100 {
+        return None;
+    }
+    let state = buf[11];
+    let mv = u16::from_be_bytes([buf[12], buf[13]]);
+    let voltage = (2500..=5000).contains(&mv).then_some(mv);
+    let charging = Some(state == 0x09);
+    let mut b = estimated_battery(buf[14], charging);
+    if let Parsed::Battery(ref mut bat) = b {
+        bat.voltage_mv = voltage;
+    }
+    Some(b)
+}
+
+fn build_razer_pa(cmd_id: u8, cmd_type: u8, len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len.clamp(64, 65)];
+    out[0] = 0x02;
+    out[1] = 0x80;
+    out[2] = if cmd_type == 0x02 { 0x07 } else { 0x08 };
+    out[5] = 0x50; // 'P'
+    out[6] = 0x41; // 'A'
+    out[7] = if cmd_type == 0x02 { 0x0e } else { 0x08 };
+    out[9] = cmd_type;
+    out[10] = cmd_id;
+    if cmd_type == 0x02 {
+        out[11] = 0x01;
+    }
+    out
+}
+
+fn parse_razer_pa(buf: &[u8], cmd_id: u8) -> Option<u8> {
+    for off in [0isize, -1isize] {
+        let c = (12 + off) as usize;
+        if off == 0 && buf.first().copied() != Some(0x02) {
+            continue;
+        }
+        if c + 3 < buf.len() && buf[c] == cmd_id && buf[c + 1] == 0x01 {
+            return Some(buf[c + 3]);
+        }
+    }
+    None
+}
+
+fn parse_ss_arctis1(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 4 {
+        return None;
+    }
+    if buf[2] == 0x01 {
+        return Some(Parsed::Offline);
+    }
+    if buf[3] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[3], Some(false), None))
+}
+
+fn parse_ss_arctis7(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 4 || buf[0] != 0x06 || buf[1] != 0x18 || buf[2] == 0 {
+        return None;
+    }
+    Some(exact_battery(buf[2].min(100), Some(false), None))
+}
+
+fn parse_ss_arctis9(buf: &[u8]) -> Option<Parsed> {
+    let d = if buf.len() >= 6 && buf[0] == 0x00 && buf[1] == 0xaa { &buf[1..] } else { buf };
+    if d.len() < 5 || d[0] != 0xaa || d[1] != 0x01 {
+        return None;
+    }
+    let raw = d[3].clamp(0x64, 0x9a);
+    let pct = (u32::from(raw - 0x64) * 100 / u32::from(0x9au8 - 0x64u8)) as u8;
+    Some(exact_battery(pct, Some(d[4] == 0x01), None))
+}
+
+fn parse_ss_pro_wireless(buf: &[u8]) -> Option<Parsed> {
+    if buf.is_empty() {
+        return None;
+    }
+    let step = if buf[0] == 0x00 && buf.len() >= 2 && buf[1] <= 4 { buf[1] } else { buf[0] };
+    (step <= 4).then(|| estimated_battery(step * 25, Some(false)))
+}
+
+fn parse_ss_nova_pro(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 16 || buf[0] != 0x06 || buf[15] == 0x01 || buf[6] > 8 {
+        return None;
+    }
+    let pct = ((u32::from(buf[6]) * 100 + 4) / 8).min(100) as u8;
+    Some(estimated_battery(pct, Some(buf[15] == 0x02)))
+}
+
+fn parse_ss_nova_elite(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 16 || buf[0] != 0x01 || buf[1] != 0xb0 || buf[14] == 0x01 || buf[6] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[6], Some(buf[15] == 0x02), None))
+}
+
+fn parse_ss_gamebuds(buf: &[u8]) -> Option<Parsed> {
+    let d = if buf.len() >= 8 && buf[0] == 0x00 && buf[1] == 0xb0 { &buf[1..] } else { buf };
+    if d.len() < 7 || d[0] != 0xb0 {
+        return None;
+    }
+    let left = (d[3] == 0x03 && d[5] <= 100).then_some(d[5]);
+    let right = (d[4] == 0x03 && d[6] <= 100).then_some(d[6]);
+    match (left, right) {
+        (Some(l), Some(r)) => Some(exact_battery(l.min(r), Some(false), None)),
+        (Some(p), None) | (None, Some(p)) => Some(exact_battery(p, Some(false), None)),
+        (None, None) => Some(Parsed::Offline),
+    }
+}
+
+fn parse_hyperx_haste2(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 8 || buf[0] != 0x51 || buf[1] != 0x02 || buf[2] > 100 {
+        return None;
+    }
+    let mv = u16::from_le_bytes([buf[6], buf[7]]);
+    let voltage = (2500..=5000).contains(&mv).then_some(mv);
+    Some(exact_battery(buf[2], Some(buf[3] == 1), voltage))
+}
+
+fn parse_hyperx_cloud3s(buf: &[u8]) -> Option<(Option<u8>, Option<bool>)> {
+    if buf.len() < 7 || buf[0] != 0x0c || buf[6] == 0xff {
+        return None;
+    }
+    if buf[5] == 0x06 && buf[6] <= 100 {
+        return Some((Some(buf[6]), Some(false)));
+    }
+    if buf[5] == 0x48 {
+        return Some((None, Some(buf[6] != 0)));
+    }
+    None
+}
+
+fn parse_hyperx_flight(buf: &[u8]) -> Option<Parsed> {
+    if !(buf.len() == 15 || buf.len() == 20 || (buf.len() >= 15 && buf[0] == 0x21)) {
+        return None;
+    }
+    let mv = u16::from_be_bytes([buf[3], buf[4]]);
+    if mv == 0 {
+        return None;
+    }
+    if mv > 0x100b {
+        let mut p = estimated_battery(100, Some(true));
+        if let Parsed::Battery(ref mut b) = p {
+            b.voltage_mv = Some(mv);
+        }
+        return Some(p);
+    }
+    const MV: [u16; 9] = [3300, 3648, 3700, 3750, 3800, 3850, 3900, 3940, 3975];
+    const PCT: [u8; 9] = [0, 5, 15, 30, 50, 70, 85, 95, 100];
+    let pct = interpolate_mv_curve(mv, &MV, &PCT);
+    let mut p = estimated_battery(pct, Some(false));
+    if let Parsed::Battery(ref mut b) = p {
+        b.voltage_mv = Some(mv);
+    }
+    Some(p)
+}
+
+fn build_sinowealth65(len: usize) -> Vec<u8> {
+    let mut full = [0u8; 65];
+    full[3] = 0x02;
+    full[4] = 0x02;
+    full[5] = 0x00;
+    full[6] = 0x83;
+    if len == 64 {
+        full[1..].to_vec()
+    } else {
+        full.to_vec()
+    }
+}
+
+fn parse_sinowealth65(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() >= 4 && buf[0] == 0x03 && buf[1] == 0x00 && buf[2] <= 100 {
+        return Some(exact_battery(buf[2], Some(buf[3] != 0), None));
+    }
+    if buf.len() < 8 {
+        return None;
+    }
+    for idx in 5..buf.len().saturating_sub(2) {
+        if buf[idx] == 0x83
+            && buf[idx - 1] == 0x00
+            && buf[idx - 2] == 0x02
+            && (buf[idx - 5] == 0xa1 || buf[idx - 5] == 0xa2)
+        {
+            return Some(exact_battery(buf[idx + 2].min(100), Some(buf[idx + 1] != 0), None));
+        }
+    }
+    None
+}
+
+fn parse_sony_pulse3d(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 5 || buf[0] != 0xb0 {
+        return None;
+    }
+    if (buf[4] & 0x08) == 0 {
+        return Some(Parsed::Offline);
+    }
+    if buf[3] == 0x80 {
+        return Some(estimated_battery(100, Some(true)));
+    }
+    (buf[3] <= 100).then(|| exact_battery(buf[3], Some(false), None))
+}
+
+fn parse_logi_astro(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 9 || buf[0] != 0x02 || buf[1] != 0x0c || buf[4] != 0x06 || buf[6] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[6], Some(buf[8] != 0), None))
+}
+
+fn parse_audeze_maxwell(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 7
+        || buf[0] != 0x05
+        || buf[1] != 0x5d
+        || buf[4] != 0xd6
+        || buf[5] != 0x0c
+        || buf[6] > 100
+    {
+        return None;
+    }
+    Some(exact_battery(buf[6], Some(false), None))
+}
+
+fn parse_jbl_q910(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 2 || buf[0] != 0x08 || buf[1] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[1], Some(false), None))
+}
+
+fn parse_alienware_kb(buf: &[u8]) -> Option<Parsed> {
+    let d = if buf.len() >= 5 && buf[0] == 0x00 && buf[1] == 0x0e && buf[2] == 0xa1 {
+        &buf[1..]
+    } else {
+        buf
+    };
+    if d.len() < 4 || d[0] != 0x0e || d[1] != 0xa1 || d[2] > 100 {
+        return None;
+    }
+    Some(exact_battery(d[2], Some(d[3] == 0x04), None))
+}
+
+fn parse_nzxt_lift_elite(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 23 || buf[0] != 0x4e || buf[1] != 0x02 || buf[2] != 0x97 {
+        return None;
+    }
+    let pct = u16::from_le_bytes([buf[17], buf[18]]);
+    if pct > 100 {
+        return None;
+    }
+    let mv = u16::from_le_bytes([buf[8], buf[9]]);
+    let voltage = (2500..=5000).contains(&mv).then_some(mv);
+    Some(exact_battery(pct as u8, Some((buf[22] & 0x01) != 0), voltage))
+}
+
+fn parse_msi_versa(buf: &[u8], pro_mode: bool) -> Option<Parsed> {
+    if pro_mode {
+        let d = if buf.len() >= 11 && buf[0] == 0x00 && buf[7] == 0x05 { &buf[1..] } else { buf };
+        if d.len() < 10 || d[6] != 0x05 || !(1..=100).contains(&d[8]) {
+            return None;
+        }
+        return Some(exact_battery(d[8], Some(d[9] == 0x01), None));
+    }
+    let d = if buf.len() >= 16 && buf[0] == 0x00 && buf[1] == 0x0f && buf[2] == 0x20 {
+        &buf[1..]
+    } else {
+        buf
+    };
+    if d.len() < 15 || d[0] != 0x0f || d[1] != 0x20 || (d[14] & 0x7f) > 100 {
+        return None;
+    }
+    if d[14] == 0 {
+        return Some(Parsed::Offline);
+    }
+    Some(exact_battery(d[14] & 0x7f, Some((d[14] & 0x80) != 0), None))
+}
+
+fn build_finalmouse(cmd: u8, len: usize) -> Vec<u8> {
+    let mut out = vec![0u8; len.clamp(64, 65)];
+    out[0] = 0x04;
+    out[1] = 0x02;
+    out[2] = 0x80 | (cmd & 0x7f);
+    out
+}
+
+fn parse_finalmouse(buf: &[u8], expected_cmd: u8) -> Option<Parsed> {
+    if buf.len() < 4 || buf[0] != 0x05 || (buf[2] & 0x7f) != expected_cmd {
+        return None;
+    }
+    let plen = usize::from(buf[3]);
+    if buf.len() < 4 + plen {
+        return None;
+    }
+    let p = &buf[4..4 + plen];
+    match expected_cmd {
+        36 if plen >= 1 => (p[0] == 0).then_some(Parsed::Offline),
+        38 if plen >= 3 && p[0] <= 100 => {
+            let mv = u16::from_le_bytes([p[1], p[2]]);
+            let voltage = (2500..=5000).contains(&mv).then_some(mv);
+            Some(exact_battery(p[0], Some(false), voltage))
+        }
+        5 if plen >= 2 => {
+            let mv = u16::from_le_bytes([p[0], p[1]]);
+            if mv == 0 || mv == 0xffff {
+                return None;
+            }
+            const MV: [u16; 7] = [3000, 3620, 3660, 3740, 3880, 4170, 4380];
+            const PCT: [u8; 7] = [0, 5, 10, 25, 50, 75, 100];
+            let pct = interpolate_mv_curve(mv, &MV, &PCT);
+            let mut out = estimated_battery(pct, Some(false));
+            if let Parsed::Battery(ref mut b) = out {
+                b.voltage_mv = Some(mv);
+            }
+            Some(out)
+        }
+        _ => None,
+    }
+}
+
+fn parse_nvidia_shield_pct(buf: &[u8]) -> Option<u8> {
+    if buf.len() >= 15 && buf[0] == 0x03 && buf[1] == 0x07 && buf[2] == 0x00 && buf[14] <= 100 {
+        Some(buf[14])
+    } else {
+        None
+    }
+}
+
+fn parse_nvidia_shield_charge(buf: &[u8]) -> Option<bool> {
+    if buf.len() < 15 || buf[0] != 0x03 || buf[1] != 0x3a || buf[2] != 0x00 {
+        return None;
+    }
+    let (conn, ctype, st) = (buf[3], buf[4], buf[5]);
+    if conn > 1 || ctype > 2 || (st > 3 && st != 8) || (conn == 1 && st == 0) {
+        return None;
+    }
+    Some(conn == 1 && st == 2)
+}
+
+fn parse_amazon_luna(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 2 || buf[0] != 0x04 || buf[1] == 0 {
+        return None;
+    }
+    let pct = ((u32::from(buf[1]) * 100 + 127) / 255).min(100) as u8;
+    Some(exact_battery(pct, Some(false), None))
+}
+
+fn parse_steam_2025(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 3 || buf[0] != 0x43 || buf[2] > 100 {
+        return None;
+    }
+    Some(exact_battery(buf[2], Some(buf[1] == 2), None))
+}
+
+fn parse_sinput(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 3 || buf[0] != 0x01 || !matches!(buf[1], 2..=4) {
+        return None;
+    }
+    if buf[1] == 3 {
+        return Some(exact_battery(100, Some(false), None));
+    }
+    if !(1..=100).contains(&buf[2]) {
+        return None;
+    }
+    Some(exact_battery(buf[2], Some(buf[1] == 2), None))
+}
+
+fn read_passive(i: &HidInterface, mut parse: impl FnMut(&[u8]) -> Option<Parsed>) -> Result<Parsed, String> {
+    let mut dev = HidDevice::open_read_only(i)?;
+    let deadline = Instant::now() + Duration::from_millis(500);
+    for _ in 0..32 {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else { break; };
+        let Some(frame) = dev.read_report(left.as_millis().max(1) as u32) else { break; };
+        if let Some(parsed) = parse(&frame) {
+            return Ok(parsed);
+        }
+    }
+    Err(UNAVAILABLE.into())
+}
+
+fn transact_any(
+    dev: &mut HidDevice,
+    req: &[u8],
+    timeout_ms: u32,
+    mut matcher: impl FnMut(&[u8]) -> bool,
+) -> Option<Vec<u8>> {
+    dev.transact_control_output(req, timeout_ms, &mut matcher)
+        .or_else(|| dev.transact(req, timeout_ms, matcher))
+}
+
 // ── 实时收发调度 ─────────────────────────────────────────────
 
 fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
@@ -937,18 +2073,7 @@ fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
             }
             Err(UNAVAILABLE.into())
         }
-        ProtoKind::SwitchPro => {
-            let mut dev = HidDevice::open_read_only(i)?;
-            let deadline = Instant::now() + Duration::from_millis(500);
-            for _ in 0..32 {
-                let Some(left) = deadline.checked_duration_since(Instant::now()) else { break; };
-                let Some(frame) = dev.read_report(left.as_millis().max(1) as u32) else { break; };
-                if let Some(parsed) = parse_switch_pro(&frame) {
-                    return Ok(parsed);
-                }
-            }
-            Err(UNAVAILABLE.into())
-        }
+        ProtoKind::SwitchPro => read_passive(i, parse_switch_pro),
         ProtoKind::BeitongKp40 => {
             let mut dev = HidDevice::open(i)?;
             let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
@@ -991,6 +2116,283 @@ fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
                 .ok_or(UNAVAILABLE)?;
             parse_cooler_master_mm(&resp).ok_or_else(|| UNAVAILABLE.into())
         }
+        ProtoKind::RazerBsV2_2020 => {
+            let mut ch = feature::FeatureChannel::open(i)?;
+            let mut req = vec![0u8; usize::from(i.feature_len).clamp(64, 65)];
+            const HDR: [u8; 9] = [0xff, 0x0a, 0x00, 0xfd, 0x04, 0x12, 0xf1, 0x02, 0x05];
+            req[..HDR.len()].copy_from_slice(&HDR);
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(20));
+            let resp = ch.receive(0xff, 300)?;
+            parse_razer_bsv2_2020(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::RazerPaHeadset => {
+            let mut dev = HidDevice::open(i)?;
+            let olen = usize::from(i.output_len);
+            let wake = build_razer_pa(0xe1, 0x02, olen);
+            let _ = dev.write_control_output(&wake, 200) || dev.write_output(&wake, 200);
+            std::thread::sleep(Duration::from_millis(15));
+            let batt_req = build_razer_pa(0x21, 0x03, olen);
+            let resp = transact_any(&mut dev, &batt_req, QUERY_TIMEOUT_MS, |r| {
+                parse_razer_pa(r, 0x21).is_some_and(|v| v <= 100)
+            })
+            .ok_or(UNAVAILABLE)?;
+            let pct = parse_razer_pa(&resp, 0x21).filter(|&v| v <= 100).ok_or(UNAVAILABLE)?;
+            let chg_req = build_razer_pa(0x2a, 0x03, olen);
+            let charging = transact_any(&mut dev, &chg_req, 300, |r| parse_razer_pa(r, 0x2a).is_some())
+                .and_then(|r| parse_razer_pa(&r, 0x2a))
+                .map(|v| v != 0);
+            Ok(exact_battery(pct, charging, None))
+        }
+        ProtoKind::SteelSeriesArctis1 => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(8, 65)];
+            req[0] = 0x06;
+            req[1] = 0x12;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_arctis1(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_arctis1(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesArctis7 { check_link } => {
+            let mut dev = HidDevice::open(i)?;
+            let len = usize::from(i.output_len).clamp(8, 65);
+            if check_link {
+                let mut lreq = vec![0u8; len];
+                lreq[0] = 0x06;
+                lreq[1] = 0x14;
+                let lresp = transact_any(&mut dev, &lreq, 300, |r| r.len() >= 3 && r[0] == 0x06 && r[1] == 0x14)
+                    .ok_or(UNAVAILABLE)?;
+                if lresp[2] != 0x03 {
+                    return Ok(Parsed::Offline);
+                }
+            }
+            let mut req = vec![0u8; len];
+            req[0] = 0x06;
+            req[1] = 0x18;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_arctis7(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_arctis7(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesArctis9 => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(8, 65)];
+            req[0] = 0x00;
+            req[1] = 0x20;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_arctis9(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_arctis9(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesProWireless => {
+            let mut dev = HidDevice::open(i)?;
+            let len = usize::from(i.output_len).clamp(31, 65);
+            let mut lreq = vec![0u8; len];
+            lreq[0] = 0x41;
+            lreq[1] = 0xaa;
+            let lresp = transact_any(&mut dev, &lreq, 300, |r| matches!(r.first().copied(), Some(0x02 | 0x04)))
+                .ok_or(UNAVAILABLE)?;
+            if lresp[0] != 0x04 {
+                return Ok(Parsed::Offline);
+            }
+            let mut req = vec![0u8; len];
+            req[0] = 0x40;
+            req[1] = 0xaa;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_pro_wireless(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_pro_wireless(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesNovaPro => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[0] = 0x06;
+            req[1] = 0xb0;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_nova_pro(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_nova_pro(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesNovaElite => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[0] = 0x01;
+            req[1] = 0xb0;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_nova_elite(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_nova_elite(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SteelSeriesGameBuds => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[0] = 0x00;
+            req[1] = 0xb0;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_ss_gamebuds(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_ss_gamebuds(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::HyperXHaste2 => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(52, 65)];
+            req[0] = 0x50;
+            req[1] = 0x02;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_hyperx_haste2(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_hyperx_haste2(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::HyperXCloud3S => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[..6].copy_from_slice(&[0x0c, 0x02, 0x03, 0x01, 0x00, 0x06]);
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| {
+                parse_hyperx_cloud3s(r).is_some_and(|(p, _)| p.is_some())
+            })
+            .ok_or(UNAVAILABLE)?;
+            let (pct, mut chg) = parse_hyperx_cloud3s(&resp).ok_or(UNAVAILABLE)?;
+            let pct = pct.ok_or(UNAVAILABLE)?;
+            req[5] = 0x48;
+            if let Some(cr) = transact_any(&mut dev, &req, 250, |r| {
+                parse_hyperx_cloud3s(r).is_some_and(|(p, c)| p.is_none() && c.is_some())
+            }) {
+                if let Some((_, c)) = parse_hyperx_cloud3s(&cr) {
+                    chg = c;
+                }
+            }
+            Ok(exact_battery(pct, chg, None))
+        }
+        ProtoKind::HyperXFlight => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(20, 65)];
+            req[0] = 0x21;
+            req[1] = 0xff;
+            req[2] = 0x05;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_hyperx_flight(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_hyperx_flight(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::Sinowealth65B => {
+            let flen = usize::from(i.feature_len).clamp(64, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let req = build_sinowealth65(flen);
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(90));
+            let resp = ch.receive(0x00, 300)?;
+            parse_sinowealth65(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::CompX17Feature => {
+            let flen = usize::from(i.feature_len).clamp(17, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            let pkt = build_compx17_battery();
+            req[..17].copy_from_slice(&pkt);
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(25));
+            let resp = ch.receive(0x08, 300)?;
+            parse_compx17(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::SonyPulse3D => read_passive(i, parse_sony_pulse3d),
+        ProtoKind::LogiAstro => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[..6].copy_from_slice(&[0x02, 0x0c, 0x03, 0x00, 0x06, 0x0c]);
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_logi_astro(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_logi_astro(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::AudezeMaxwell => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[..6].copy_from_slice(&[0x05, 0x5d, 0x04, 0x00, 0xd6, 0x0c]);
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_audeze_maxwell(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_audeze_maxwell(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::JblQ910 => read_passive(i, parse_jbl_q910),
+        ProtoKind::AlienwareKb => {
+            let flen = usize::from(i.feature_len).clamp(65, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x00;
+            req[1] = 0x0e;
+            req[2] = 0xa1;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(25));
+            let resp = ch.receive(0x00, 300)?;
+            parse_alienware_kb(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::NzxtLiftElite => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
+            req[0] = 0x4e;
+            req[1] = 0x02;
+            req[2] = 0x81;
+            req[4] = 0xb0;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_nzxt_lift_elite(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_nzxt_lift_elite(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::MsiVersa { pro_mode } => {
+            let mut dev = HidDevice::open(i)?;
+            let len = usize::from(i.output_len).clamp(64, 65);
+            let off = usize::from(len >= 65);
+            let mut req = vec![0u8; len];
+            if pro_mode {
+                req[off..off + 7].copy_from_slice(&[0x0d, 0xb0, 0x01, 0x00, 0x00, 0x00, 0x05]);
+            } else {
+                req[off] = 0x0f;
+                req[off + 1] = 0x20;
+            }
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_msi_versa(r, pro_mode).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_msi_versa(&resp, pro_mode).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::FinalmouseUlx => {
+            let mut dev = HidDevice::open(i)?;
+            let olen = usize::from(i.output_len);
+            let link_req = build_finalmouse(36, olen);
+            if let Some(lr) = transact_any(&mut dev, &link_req, 250, |r| {
+                r.len() >= 5 && r[0] == 0x05 && (r[2] & 0x7f) == 36
+            }) {
+                if let Some(Parsed::Offline) = parse_finalmouse(&lr, 36) {
+                    return Ok(Parsed::Offline);
+                }
+            }
+            let mut result = None;
+            for cmd in [38u8, 5u8] {
+                let req = build_finalmouse(cmd, olen);
+                if let Some(resp) = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_finalmouse(r, cmd).is_some()) {
+                    result = parse_finalmouse(&resp, cmd);
+                    if result.is_some() {
+                        break;
+                    }
+                }
+            }
+            let mut parsed = result.ok_or(UNAVAILABLE)?;
+            if let Parsed::Battery(ref mut b) = parsed {
+                let chg_req = build_finalmouse(37, olen);
+                if let Some(cr) = transact_any(&mut dev, &chg_req, 250, |r| {
+                    r.len() >= 5 && r[0] == 0x05 && (r[2] & 0x7f) == 37
+                }) {
+                    if cr[4] == 1 {
+                        b.charging = Some(true);
+                    }
+                }
+            }
+            Ok(parsed)
+        }
+        ProtoKind::NvidiaShield => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(33, 65)];
+            req[0] = 0x04;
+            req[1] = 0x07;
+            let resp = transact_any(&mut dev, &req, QUERY_TIMEOUT_MS, |r| parse_nvidia_shield_pct(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            let pct = parse_nvidia_shield_pct(&resp).ok_or(UNAVAILABLE)?;
+            req[1] = 0x3a;
+            let charging = transact_any(&mut dev, &req, 300, |r| parse_nvidia_shield_charge(r).is_some())
+                .and_then(|r| parse_nvidia_shield_charge(&r))
+                .or(Some(false));
+            Ok(exact_battery(pct, charging, None))
+        }
+        ProtoKind::AmazonLuna => read_passive(i, parse_amazon_luna),
+        ProtoKind::Steam2025 => read_passive(i, parse_steam_2025),
+        ProtoKind::SInput => read_passive(i, parse_sinput),
     }
 }
 
@@ -1223,5 +2625,162 @@ mod tests {
 
         let kp40 = iface(0x20bc, 0x515c, 0x00ff, 0x0003, 1, (64, 64, 0));
         assert_eq!(match_entry(&kp40).map(|e| e.name), Some("Beitong KP40D"));
+
+        // 现有 Razer Kraken V4 (056C)、HyperX Alpha 2 (08BE)、Logitech G PRO X 2 (0AF7) 绝不冲突。
+        assert!(match_entry(&iface(0x1532, 0x056c, 0xff14, 0x0001, 3, (64, 64, 0))).is_none());
+        assert!(match_entry(&iface(0x03f0, 0x08be, 0xff13, 0xff00, 3, (64, 64, 0))).is_none());
+        assert!(match_entry(&iface(0x046d, 0x0af7, 0xffa0, 0x0001, 3, (64, 64, 0))).is_none());
+
+        // 新增品牌与通配门禁精确命中。
+        assert_eq!(
+            match_entry(&iface(0x1532, 0x0555, 0xff00, 0x0001, 3, (64, 64, 0))).map(|e| e.name),
+            Some("Razer BlackShark V2 Pro (2023)")
+        );
+        assert_eq!(
+            match_entry(&iface(0x373e, 0x001c, 0xffa0, 0x0001, 2, (0, 0, 65))).map(|e| e.name),
+            Some("LAMZU Maya X")
+        );
+        // 非 vendor usage page 绝不能命中 0xFFFF 通配表项。
+        assert!(match_entry(&iface(0x373e, 0x001c, 0x0001, 0x0002, 2, (0, 0, 65))).is_none());
+        assert_eq!(
+            match_entry(&iface(0x054c, 0x0d5e, 0xff01, 0x0020, 3, (64, 64, 0))).map(|e| e.name),
+            Some("Sony PULSE 3D")
+        );
+    }
+
+    #[test]
+    fn razer_steelseries_and_hyperx_headset_parsers_work_accurately() {
+        let mut bs2020 = [0u8; 16];
+        bs2020[..9].copy_from_slice(&[0xff, 0x0f, 0x05, 0xfe, 0x12, 0x04, 0x1f, 0x08, 0x05]);
+        bs2020[11] = 0x09;
+        bs2020[12..14].copy_from_slice(&4050u16.to_be_bytes());
+        bs2020[14] = 84;
+        let parsed = parse_razer_bsv2_2020(&bs2020).unwrap();
+        match parsed {
+            Parsed::Battery(b) => {
+                assert_eq!(b.estimated_percent, Some(84));
+                assert_eq!(b.charging, Some(true));
+                assert_eq!(b.voltage_mv, Some(4050));
+            }
+            Parsed::Offline => panic!("expected battery"),
+        }
+
+        let mut pa = [0u8; 20];
+        pa[0] = 0x02;
+        pa[12] = 0x21;
+        pa[13] = 0x01;
+        pa[15] = 73;
+        assert_eq!(parse_razer_pa(&pa, 0x21), Some(73));
+        assert_eq!(build_razer_pa(0x21, 0x03, 64)[5..7], [b'P', b'A']);
+
+        assert_eq!(parse_ss_arctis1(&[0x06, 0x12, 0x01, 0x00]), Some(Parsed::Offline));
+        assert_eq!(parse_ss_arctis1(&[0x06, 0x12, 0x03, 64]), Some(exact_battery(64, Some(false), None)));
+        assert_eq!(parse_ss_arctis7(&[0x06, 0x18, 91, 0x00]), Some(exact_battery(91, Some(false), None)));
+        assert_eq!(parse_ss_arctis9(&[0x00, 0xaa, 0x01, 0x00, 0x7f, 0x01]), Some(exact_battery(50, Some(true), None)));
+        assert_eq!(parse_ss_pro_wireless(&[0x00, 3]), Some(estimated_battery(75, Some(false))));
+
+        let mut np = [0u8; 16];
+        np[0] = 0x06;
+        np[6] = 6;
+        np[15] = 0x02;
+        assert_eq!(parse_ss_nova_pro(&np), Some(estimated_battery(75, Some(true))));
+        np[15] = 0x01;
+        assert_eq!(parse_ss_nova_pro(&np), None);
+
+        let mut ne = [0u8; 16];
+        ne[0] = 0x01;
+        ne[1] = 0xb0;
+        ne[6] = 88;
+        ne[15] = 0x02;
+        assert_eq!(parse_ss_nova_elite(&ne), Some(exact_battery(88, Some(true), None)));
+
+        assert_eq!(
+            parse_ss_gamebuds(&[0x00, 0xb0, 0x00, 0x00, 0x03, 0x03, 82, 65]),
+            Some(exact_battery(65, Some(false), None))
+        );
+        assert_eq!(parse_ss_gamebuds(&[0x00, 0xb0, 0x00, 0x00, 0x00, 0x00, 82, 65]), Some(Parsed::Offline));
+
+        assert_eq!(
+            parse_hyperx_haste2(&[0x51, 0x02, 79, 1, 0, 0, 0x88, 0x0f]),
+            Some(exact_battery(79, Some(true), Some(3976)))
+        );
+        assert_eq!(parse_hyperx_cloud3s(&[0x0c, 0, 0, 0, 0, 0x06, 54]), Some((Some(54), Some(false))));
+        assert_eq!(parse_hyperx_cloud3s(&[0x0c, 0, 0, 0, 0, 0x48, 1]), Some((None, Some(true))));
+
+        let mut fl = [0u8; 20];
+        fl[0] = 0x21;
+        fl[3..5].copy_from_slice(&3800u16.to_be_bytes());
+        match parse_hyperx_flight(&fl).unwrap() {
+            Parsed::Battery(b) => {
+                assert_eq!(b.estimated_percent, Some(50));
+                assert_eq!(b.charging, Some(false));
+                assert_eq!(b.voltage_mv, Some(3800));
+            }
+            Parsed::Offline => panic!("expected battery"),
+        }
+    }
+
+    #[test]
+    fn sinowealth_international_brands_and_controllers_parse_cleanly() {
+        assert_eq!(parse_sinowealth65(&[0x03, 0x00, 68, 0x01]), Some(exact_battery(68, Some(true), None)));
+        assert_eq!(
+            parse_sinowealth65(&[0xa1, 0x00, 0x00, 0x02, 0x00, 0x83, 0x00, 92]),
+            Some(exact_battery(92, Some(false), None))
+        );
+        assert_eq!(build_sinowealth65(65)[3..7], [0x02, 0x02, 0x00, 0x83]);
+
+        assert_eq!(parse_sony_pulse3d(&[0xb0, 0, 0, 77, 0x08]), Some(exact_battery(77, Some(false), None)));
+        assert_eq!(parse_sony_pulse3d(&[0xb0, 0, 0, 0x80, 0x08]), Some(estimated_battery(100, Some(true))));
+        assert_eq!(parse_sony_pulse3d(&[0xb0, 0, 0, 77, 0x00]), Some(Parsed::Offline));
+
+        assert_eq!(
+            parse_logi_astro(&[0x02, 0x0c, 0, 0, 0x06, 0, 81, 0, 1]),
+            Some(exact_battery(81, Some(true), None))
+        );
+        assert_eq!(
+            parse_audeze_maxwell(&[0x05, 0x5d, 0, 0, 0xd6, 0x0c, 66]),
+            Some(exact_battery(66, Some(false), None))
+        );
+        assert_eq!(parse_jbl_q910(&[0x08, 49]), Some(exact_battery(49, Some(false), None)));
+        assert_eq!(
+            parse_alienware_kb(&[0x00, 0x0e, 0xa1, 93, 0x04]),
+            Some(exact_battery(93, Some(true), None))
+        );
+
+        let mut nzxt = [0u8; 23];
+        nzxt[0..3].copy_from_slice(&[0x4e, 0x02, 0x97]);
+        nzxt[8..10].copy_from_slice(&4020u16.to_le_bytes());
+        nzxt[17..19].copy_from_slice(&74u16.to_le_bytes());
+        nzxt[22] = 0x01;
+        assert_eq!(parse_nzxt_lift_elite(&nzxt), Some(exact_battery(74, Some(true), Some(4020))));
+
+        let mut msi = [0u8; 16];
+        msi[1] = 0x0f;
+        msi[2] = 0x20;
+        msi[15] = 0x80 | 62;
+        assert_eq!(parse_msi_versa(&msi, false), Some(exact_battery(62, Some(true), None)));
+        assert_eq!(
+            parse_msi_versa(&[0x00, 0, 0, 0, 0, 0, 0, 0x05, 0, 44, 1], true),
+            Some(exact_battery(44, Some(true), None))
+        );
+
+        assert_eq!(parse_finalmouse(&[0x05, 0, 36, 1, 0], 36), Some(Parsed::Offline));
+        assert_eq!(
+            parse_finalmouse(&[0x05, 0, 38, 3, 87, 0xd0, 0x0f], 38),
+            Some(exact_battery(87, Some(false), Some(4048)))
+        );
+
+        let mut shield = [0u8; 15];
+        shield[0..3].copy_from_slice(&[0x03, 0x07, 0x00]);
+        shield[14] = 58;
+        assert_eq!(parse_nvidia_shield_pct(&shield), Some(58));
+        shield[1] = 0x3a;
+        shield[3..6].copy_from_slice(&[1, 1, 2]);
+        assert_eq!(parse_nvidia_shield_charge(&shield), Some(true));
+
+        assert_eq!(parse_amazon_luna(&[0x04, 128]), Some(exact_battery(50, Some(false), None)));
+        assert_eq!(parse_steam_2025(&[0x43, 2, 71]), Some(exact_battery(71, Some(true), None)));
+        assert_eq!(parse_sinput(&[0x01, 2, 42]), Some(exact_battery(42, Some(true), None)));
+        assert_eq!(parse_sinput(&[0x01, 3, 0]), Some(exact_battery(100, Some(false), None)));
     }
 }

@@ -166,10 +166,13 @@ Windows 已向经典蓝牙、双模或纯 BLE / GATT 设备提供电量时，程
 通过统一的 `readonly_table` 表驱动只读后端，按精确 `(VID, PID)`、UsagePage/Usage、接口编号与报告容量匹配接入以下只读电量型号（仅读取电量与已知充电/离线状态，不开放配置写入，后台查询间隔上限 15 秒，有效样本 120 秒过期；部分协议帧参考自 GPL-3.0 项目 `s0ng1v/Octans`，待实机持续验收）：
 
 - **海盗船 Corsair（键盘与耳机）**：K65 PLUS Wireless（`1B1C:2B07`）、Void v2 Wireless（`2A08`）、Virtuoso Max / RGB SE / RGB XT（`2A02/0A40/0A3E/0A3D/0A64/0A62`，SE/XT 含 `0x10` 充电态）、HS80 Max / RGB（`0A97/0A69`）、Void Elite Wireless（`0A55`）。
-- **赛睿 SteelSeries（键盘）**：Apex Pro TKL / Mini Wireless（`1038:1644/1624`，先查链路 `00 BC` 再读电量 `00 D2`）。
+- **赛睿 SteelSeries（键盘与全系扩展耳机）**：Apex Pro TKL / Mini Wireless（`1038:1644/1624`）、Arctis 1 Wireless / 1 Xbox / 7X / 7P（`12B3/12B6/12D7/12D5`）、Arctis 7 / Pro 2019（`12AD/1260/1252`）、Arctis 9（`12C2`）、Arctis Pro Wireless（`1290`）、Arctis Nova Pro（`12E0/12E5`）、Arctis Nova Elite（`2244`）、Arctis GameBuds / X（`230A/2317`）。
+- **雷蛇 Razer（无线耳机扩展）**：BlackShark V2 Pro 2020 / 2023（`1532:0528/0555/0556`）、BlackShark V3 / Wireless（`057A/0583`）、Barracuda Pro / X 2022（`053A/0536`）。
+- **HyperX 极度未知（鼠标与扩展耳机）**：Pulsefire Haste 2 Wireless（`03F0:0D97/0F98`）、Cloud III S Wireless（`03F0:02CC/06BE`）、Cloud Flight（`0951:16C4/1723`）。
 - **Keychron 渴创**：无线键盘与接收器（`3434:D028/D048/D031/D026`，Feature `B3 06`）、1K 鼠标（`3434:D030`，Telink `51 06`）与 4K/8K 鼠标（`3434:D03C/D037/D041/D045/D046/D049`，Nordic `41 00 81 01`）。
-- **主机与国产手柄**：Sony DualShock 4（`054C:05C4/09CC` USB/蓝牙与 `054C:0BA0` 官方无线适配器）、Nintendo Switch Pro / Joy-Con（`057E:2009/2006/2007`，被动监听 `0x30`）、北通鲲鹏 KP40D（`20BC:515C`，2.4G `02 15` 精确百分比与充电态）。
-- **公模只读鼠标**：Scyrox 赛洛斯（`3554:F5F4/F5F7/F517/F5F6/F515`，CompX 17B）、VAXEE（`3057:0001..0004`，Feature `0x0E` 5% 步进）、酷冷至尊 Cooler Master MM712 / MM731（`2516:01B7/0169/0167`）。
+- **Sinowealth 65B 与 CompX 公模无线鼠标**：Glorious Model O Wireless（`258A:2022`）、WLmouse Beast X（`36A7`）、G-Wolves 8K（`33E4`）、LAMZU Maya X / Inca（`373E/37B0`）、ThundeRobot X7s Pro / Ultra（`3973:0210/0214/0215`）、Hitscan Hyperlight（`3770`）、Endgame Gear XM2we（`3367:1961`）、Pulsar X2 / AJAZZ AJ199（`25A7:FA7C/FA7B`）、i-Rocks M31R（`14A5`）、VXE R1（`3537:2106`）、HECATE G2M/G5M Pro·Ultra（`35BB:D011/D013/D017`）、Scyrox 赛洛斯（`3554:F5F4/F5F7/F517/F5F6/F515`）、VAXEE（`3057:0001..0004`）、酷冷至尊 MM712 / MM731（`2516:01B7/0169/0167`）。
+- **国际大牌独立外设**：Sony PULSE 3D（`054C:0D5E`）、Logitech Astro A50 Gen 5（`046D:0B1C`）、Audeze Maxwell（`3329:4B19/4B1A`）、JBL Quantum 910（`0ECB:2088`）、Alienware Pro Wireless Keyboard（`413C:211D`）、NZXT Lift Elite Wireless（`1E71:2101`）、MSI VERSA 300 Elite / VERSA PRO Wireless（`0DB0:9E22/1FC6`）、Finalmouse UltralightX（`361D:0100`）。
+- **主机、国产与开源手柄**：Sony DualShock 4（`054C:05C4/09CC/0BA0`）、Nintendo Switch Pro / Joy-Con（`057E:2009/2006/2007`）、北通鲲鹏 KP40D（`20BC:515C`）、NVIDIA SHIELD Controller（`0955:7214`）、Amazon Luna Controller（`0171:0419`）、Valve Steam Controller 2025（`28DE:1304/1305`）、SInput 开源协议手柄（`2E8A:10C6/10DF/10DD/10E0/10E5`、`38D2:1014`）。
 
 ## CompX 只读电量接收器
 

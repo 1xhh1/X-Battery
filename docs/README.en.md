@@ -115,10 +115,10 @@
 
 | Category | Integrated Brands &amp; Protocols |
 | :--- | :--- |
-| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, Corsair, SteelSeries, Keychron, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu, WLMouse, Pulsar, Scyrox, VAXEE, Cooler Master, Inphic |
-| **Keyboards** | Logitech HID++, Corsair, SteelSeries, Keychron, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
-| **Headsets** | Logitech, Razer, Corsair, HyperX, SteelSeries Arctis, Sony INZONE, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE |
-| **Controllers** | Sony DualSense / DualSense Edge / DualShock 4, Nintendo Switch Pro / Joy-Con, Beitong KP40D, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
+| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, Corsair, SteelSeries, HyperX, Keychron, Glorious, WLmouse, G-Wolves, LAMZU, Hitscan, Endgame Gear, Finalmouse, NZXT, MSI, VAXEE, Cooler Master, i-Rocks, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Pulsar, Scyrox, ThundeRobot, Inphic |
+| **Keyboards** | Logitech HID++, Corsair, SteelSeries, Alienware, Keychron, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
+| **Headsets** | Logitech / Astro, Razer, Corsair, HyperX, SteelSeries Arctis / Nova / GameBuds, Sony INZONE / PULSE 3D, Audeze, JBL, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE |
+| **Controllers** | Sony DualSense / DualSense Edge / DualShock 4, Nintendo Switch Pro / Joy-Con, Valve Steam Controller 2025, NVIDIA SHIELD, Amazon Luna, SInput controllers, Beitong KP40D, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
 | **Standard HID** | Devices exposing standard HID Battery Strength descriptors (battery only) |
 | **Bluetooth (Generic)** | Classic, dual-mode and pure BLE / GATT devices whose battery Windows exposes (verifies live connection state via OS APIs without polling device commands) |
 
