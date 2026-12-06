@@ -146,6 +146,16 @@ Windows 已向经典蓝牙、双模或纯 BLE / GATT 设备提供电量时，程
 
 每轮只发送 `00 08 00 07`（`id_custom_get_value` 通道 0 值 7）只读查询，严格校验 `08 00 07` 回显头并仅接受 `1～100%` 电量；拒绝 `0%`（避免不支持电池查询的有线 VIA 键盘原样回显造成误报）与 `0xFF` 未实现回复。无电池响应的接口自动退避 5 分钟（拔出后清理），不反复轮询，也不开放键位或灯效写入。后台查询间隔上限 15 秒，有效样本 120 秒过期，充电状态保持未知。
 
+## 表驱动只读协议（海盗船 / 赛睿鼠键 / Keychron / PS4·Switch·北通手柄 / 公模鼠标）
+
+通过统一的 `readonly_table` 表驱动只读后端，按精确 `(VID, PID)`、UsagePage/Usage、接口编号与报告容量匹配接入以下只读电量型号（仅读取电量与已知充电/离线状态，不开放配置写入，后台查询间隔上限 15 秒，有效样本 120 秒过期；部分协议帧参考自 GPL-3.0 项目 `s0ng1v/Octans`，待实机持续验收）：
+
+- **海盗船 Corsair**：Dark Core RGB Pro SE（`1B1C:1B7F`）、M75 Wireless（`1B1C:1BDC`）、K65 PLUS Wireless（`1B1C:2B07`）、Void v2 Wireless（`2A08`）、Virtuoso Max / RGB SE / RGB XT（`2A02/0A40/0A3E/0A3D/0A64/0A62`，SE/XT 含 `0x10` 充电态）、HS80 Max / RGB（`0A97/0A69`）、Void Elite Wireless（`0A55`）。
+- **赛睿 SteelSeries 鼠标与键盘**：Rival 3 Wireless / Gen 2（`1038:1830/1872`）、Aerox 3 / 5 / 9 Wireless（`1838/183A/1852/1854/1858`）、Apex Pro TKL / Mini Wireless（`1644/1624`，先查链路 `00 BC` 再读电量 `00 D2`）。
+- **Keychron 渴创**：无线键盘与接收器（`3434:D028/D048/D031/D026`，Feature `B3 06`）、1K 鼠标（`3434:D030`，Telink `51 06`）与 4K/8K 鼠标（`3434:D03C/D037/D041/D045/D046/D049`，Nordic `41 00 81 01`）。
+- **主机与国产手柄**：Sony DualShock 4（`054C:05C4/09CC` USB/蓝牙与 `054C:0BA0` 官方无线适配器）、Nintendo Switch Pro / Joy-Con（`057E:2009/2006/2007`，被动监听 `0x30`）、北通鲲鹏 KP40D（`20BC:515C`，2.4G `02 15` 精确百分比与充电态）。
+- **公模只读鼠标**：Scyrox 赛洛斯（`3554:F5F4/F5F7/F517/F5F6/F515`，CompX 17B）、VAXEE（`3057:0001..0004`，Feature `0x0E` 5% 步进）、酷冷至尊 Cooler Master MM712 / MM731（`2516:01B7/0169/0167`）。
+
 ## CompX 只读电量接收器
 
 以下接收器沿用已核对的 `FF02:0002`、Report `08`、输入输出各 17 字节和 `08 04` 电量查询，但新增路径只发送这一条请求，不先读取 CID / MID、不查询配置或 DPI，并固定保持充电状态未知。

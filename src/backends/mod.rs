@@ -82,6 +82,7 @@ pub mod aula_l9;
 pub mod mchose_a5;
 pub mod razer_kraken;
 pub mod via_keyboard;
+pub mod readonly_table;
 
 pub use crate::device::{Battery, BatteryLevel, Dpi};
 use crate::{device::DeviceFamily, hid::HidInterface, win32::HidApi};
@@ -163,9 +164,10 @@ pub enum BackendId {
     MchoseA5,
     RazerKraken,
     ViaKeyboard,
+    ReadonlyTable,
 }
 
-pub const ADDITIONAL_BACKENDS: [BackendId; 74] = [
+pub const ADDITIONAL_BACKENDS: [BackendId; 75] = [
     BackendId::Logitech, BackendId::LogitechHeadset, BackendId::Rapoo, BackendId::Vgn, BackendId::VgnBeiying, BackendId::VgnDragonfly3, BackendId::VgnKeyboard, BackendId::CompX, BackendId::Razer,
     BackendId::PageCommand, BackendId::Headset, BackendId::Keyboard20, BackendId::MchoseQhw, BackendId::MchoseMouse, BackendId::MchoseGlw, BackendId::Edifier, BackendId::EweadnS9, BackendId::EweadnS9Pro, BackendId::Dareu, BackendId::GearHub, BackendId::G3m, BackendId::Cherry, BackendId::Lofree, BackendId::Nova,
     BackendId::EightBitDo, BackendId::Flydigi, BackendId::GameSir, BackendId::Aula, BackendId::Inzone, BackendId::HyperX, BackendId::DualSense, BackendId::XInput, BackendId::Bluetooth,
@@ -175,7 +177,7 @@ pub const ADDITIONAL_BACKENDS: [BackendId; 74] = [
     BackendId::AtkHoltek, BackendId::FifineHt6, BackendId::MchoseK87s,
     BackendId::Lingbao, BackendId::AulaF108,
     BackendId::RapooMt560, BackendId::MchoseR9, BackendId::AulaV9Pro,
-    BackendId::DareuEm901, BackendId::AulaHfdMechanical, BackendId::Thunderobot, BackendId::Akg, BackendId::LangtuT98, BackendId::Pulsar, BackendId::Inphic, BackendId::InphicIn9, BackendId::Mojhon, BackendId::Delux, BackendId::HecateWireless, BackendId::HecateG5m, BackendId::AulaG9, BackendId::AulaL9, BackendId::MchoseA5, BackendId::RazerKraken, BackendId::ViaKeyboard, BackendId::StandardHid,
+    BackendId::DareuEm901, BackendId::AulaHfdMechanical, BackendId::Thunderobot, BackendId::Akg, BackendId::LangtuT98, BackendId::Pulsar, BackendId::Inphic, BackendId::InphicIn9, BackendId::Mojhon, BackendId::Delux, BackendId::HecateWireless, BackendId::HecateG5m, BackendId::AulaG9, BackendId::AulaL9, BackendId::MchoseA5, BackendId::RazerKraken, BackendId::ViaKeyboard, BackendId::ReadonlyTable, BackendId::StandardHid,
 ];
 
 impl BackendId {
@@ -256,11 +258,12 @@ impl BackendId {
             Self::MchoseA5 => "MCHOSE A5 V2 Ultra",
             Self::RazerKraken => "Razer Kraken V4",
             Self::ViaKeyboard => "VIA / QMK keyboard",
+            Self::ReadonlyTable => "Read-only protocol table",
         }
     }
 
     pub fn precedes_standard(self) -> bool {
-        if matches!(self, Self::Thunderobot | Self::Akg | Self::LangtuT98 | Self::Pulsar | Self::Inphic | Self::InphicIn9 | Self::Mojhon | Self::Delux | Self::HecateWireless | Self::HecateG5m | Self::AulaG9 | Self::AulaL9 | Self::MchoseA5 | Self::RazerKraken | Self::ViaKeyboard) { return true; }
+        if matches!(self, Self::Thunderobot | Self::Akg | Self::LangtuT98 | Self::Pulsar | Self::Inphic | Self::InphicIn9 | Self::Mojhon | Self::Delux | Self::HecateWireless | Self::HecateG5m | Self::AulaG9 | Self::AulaL9 | Self::MchoseA5 | Self::RazerKraken | Self::ViaKeyboard | Self::ReadonlyTable) { return true; }
         if matches!(self, Self::MchoseK99 | Self::Moondrop | Self::RapooLegacy
             | Self::RapooOffice | Self::AulaHfd | Self::MchoseMc | Self::AulaF99
             | Self::AtkNano | Self::EweadnX23 | Self::EweadnX87 | Self::Xiberia
@@ -277,7 +280,7 @@ impl BackendId {
         std::time::Duration::from_secs(match self {
             Self::Thunderobot | Self::LangtuT98 | Self::Pulsar | Self::HecateWireless | Self::HecateG5m => 120,
             Self::Akg | Self::RazerKraken => 180,
-            Self::AulaL9 | Self::MchoseA5 | Self::ViaKeyboard => 120,
+            Self::AulaL9 | Self::MchoseA5 | Self::ViaKeyboard | Self::ReadonlyTable => 120,
             Self::Inphic => inphic::SAMPLE_LIFETIME.as_secs(),
             Self::InphicIn9 => inphic_in9::SAMPLE_LIFETIME.as_secs(),
             Self::Mojhon => mojhon::SAMPLE_LIFETIME.as_secs(),
@@ -316,7 +319,7 @@ impl BackendId {
                 | Self::VeekosShine60
                 | Self::DareuEm901 => Some(10_000),
             Self::EweadnX23 => Some(5_000),
-            Self::AulaF108 | Self::LangtuT98 | Self::ViaKeyboard => Some(15_000),
+            Self::AulaF108 | Self::LangtuT98 | Self::ViaKeyboard | Self::ReadonlyTable => Some(15_000),
             Self::AulaHfdMechanical => Some(30_000),
             Self::Rapoo | Self::RapooMt560 | Self::DualSense | Self::XInput => Some(2_000),
             Self::Bluetooth => Some(30_000),
@@ -716,6 +719,7 @@ fn provider(backend: BackendId) -> &'static dyn DeviceBackend {
         BackendId::MchoseA5 => &mchose_a5::MchoseA5,
         BackendId::RazerKraken => &razer_kraken::RazerKraken,
         BackendId::ViaKeyboard => &via_keyboard::ViaKeyboard,
+        BackendId::ReadonlyTable => &readonly_table::ReadonlyTable,
     }
 }
 

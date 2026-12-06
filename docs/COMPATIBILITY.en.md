@@ -146,6 +146,16 @@ Supports keyboards exposing the standard QMK / VIA Raw HID endpoint (`FF60:0061`
 
 Each poll sends only `00 08 00 07` (`id_custom_get_value`, channel 0, value 7), verifies the `08 00 07` reply header and accepts `1–100%` only (rejecting `0%` echoes from wired non-battery VIA boards and `0xFF` unhandled replies). Non-battery endpoints enter a 5-minute negative backoff cleared on unplug. No keymap or lighting writes are exposed; the polling cap is 15 seconds, samples expire after 120 seconds, and charging remains unknown.
 
+## Table-driven read-only protocols (Corsair / SteelSeries mice & keyboards / Keychron / DS4·Switch·Beitong / OEM mice)
+
+The unified `readonly_table` backend matches exact `(VID, PID)`, UsagePage/Usage, interface number and report capacities for read-only battery and known charging/offline status (no configuration writes; 15s polling cap, 120s sample lifetime; selected protocol framings reference GPL-3.0 `s0ng1v/Octans` and await ongoing hardware verification):
+
+- **Corsair**: Dark Core RGB Pro SE (`1B1C:1B7F`), M75 Wireless (`1B1C:1BDC`), K65 PLUS Wireless (`1B1C:2B07`), Void v2 Wireless (`2A08`), Virtuoso Max / RGB SE / RGB XT (`2A02/0A40/0A3E/0A3D/0A64/0A62`, with `0x10` charging on SE/XT), HS80 Max / RGB (`0A97/0A69`), Void Elite Wireless (`0A55`).
+- **SteelSeries mice & keyboards**: Rival 3 Wireless / Gen 2 (`1038:1830/1872`), Aerox 3 / 5 / 9 Wireless (`1838/183A/1852/1854/1858`), Apex Pro TKL / Mini Wireless (`1644/1624`, link check `00 BC` before `00 D2`).
+- **Keychron**: wireless keyboards/receivers (`3434:D028/D048/D031/D026`, Feature `B3 06`), 1K mice (`3434:D030`, Telink `51 06`), and 4K/8K mice (`3434:D03C/D037/D041/D045/D046/D049`, Nordic `41 00 81 01`).
+- **Controllers**: Sony DualShock 4 (`054C:05C4/09CC` USB/Bluetooth and `054C:0BA0` official wireless adapter), Nintendo Switch Pro / Joy-Con (`057E:2009/2006/2007`, passive `0x30`), Beitong KP40D (`20BC:515C`, 2.4G `02 15` percentage + charging).
+- **OEM read-only mice**: Scyrox (`3554:F5F4/F5F7/F517/F5F6/F515`, CompX 17B), VAXEE (`3057:0001..0004`, Feature `0x0E` 5% steps), Cooler Master MM712 / MM731 (`2516:01B7/0169/0167`).
+
 ## CompX power-only receivers
 
 These receivers use the verified `FF02:0002`, Report `08`, 17-byte input/output and `08 04` battery request. The new paths send that request only: they do not perform an identity, configuration or DPI read first, and charging remains unknown.

@@ -187,7 +187,7 @@ fn known_source(path: &str) -> bool {
             "lingbao", "lofree", "logitech", "logitech_headset", "mchose_glw", "mchose_k87s",
             "mchose_k99", "mchose_mc", "mchose_modern", "mchose_mouse", "mchose_qhw",
             "mchose_r9", "mod", "mojhon", "moondrop", "page_command", "pulsar", "rapoo", "rapoo_config",
-            "rapoo_legacy", "rapoo_mt560", "rapoo_office", "razer", "razer_capabilities", "rog",
+            "rapoo_legacy", "rapoo_mt560", "rapoo_office", "razer", "razer_capabilities", "readonly_table", "rog",
             "sony", "standard", "status", "steelseries", "trace", "veekos", "vgn", "vgn_beiying",
             "vgn_dragonfly3", "vgn_keyboard", "vgn_ry", "via_keyboard", "xiberia", "xinput",
         ],

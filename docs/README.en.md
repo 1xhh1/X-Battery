@@ -115,10 +115,10 @@
 
 | Category | Integrated Brands &amp; Protocols |
 | :--- | :--- |
-| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu, WLMouse, Pulsar, Inphic |
-| **Keyboards** | Logitech HID++, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
-| **Headsets** | Logitech, Razer, HyperX, SteelSeries Arctis, Sony INZONE, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE |
-| **Controllers** | Sony DualSense / DualSense Edge, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
+| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, Corsair, SteelSeries, Keychron, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu, WLMouse, Pulsar, Scyrox, VAXEE, Cooler Master, Inphic |
+| **Keyboards** | Logitech HID++, Corsair, SteelSeries, Keychron, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
+| **Headsets** | Logitech, Razer, Corsair, HyperX, SteelSeries Arctis, Sony INZONE, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE |
+| **Controllers** | Sony DualSense / DualSense Edge / DualShock 4, Nintendo Switch Pro / Joy-Con, Beitong KP40D, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
 | **Standard HID** | Devices exposing standard HID Battery Strength descriptors (battery only) |
 | **Bluetooth (Generic)** | Classic, dual-mode and pure BLE / GATT devices whose battery Windows exposes (verifies live connection state via OS APIs without polling device commands) |
 
