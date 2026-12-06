@@ -92,13 +92,13 @@
     </td>
     <td width="50%" align="center" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/images/perf-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/images/perf-light.png" />
-        <img src="docs/images/perf-light.png" alt="鼠标 DPI 与性能控制" width="100%" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/images/performance-light.png" />
+        <img src="docs/images/performance-light.png" alt="鼠标 DPI 与性能控制" width="100%" />
       </picture>
       <br />
       <strong>DPI 档位、回报率与性能设置</strong><br />
-      <sub>按设备能力开放 DPI 档位、回报率、按键去抖、休眠及灯光按键配置</sub>
+      <sub>按设备能力调节 DPI 档位、回报率、按键去抖与灯光配置</sub>
     </td>
   </tr>
 </table>

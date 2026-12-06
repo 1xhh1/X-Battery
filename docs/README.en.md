@@ -92,13 +92,13 @@
     </td>
     <td width="50%" align="center" valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="images/perf-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="images/perf-light.png" />
-        <img src="images/perf-light.png" alt="DPI stages and performance settings" width="100%" />
+        <source media="(prefers-color-scheme: dark)" srcset="images/performance-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="images/performance-light.png" />
+        <img src="images/performance-light.png" alt="DPI stages and performance settings" width="100%" />
       </picture>
       <br />
       <strong>DPI Stages, Polling Rate &amp; Performance</strong><br />
-      <sub>Adjust DPI stages, polling rate, debounce, sleep and lighting/button settings where supported</sub>
+      <sub>Adjust DPI stages, polling rate, debounce and lighting where supported</sub>
     </td>
   </tr>
 </table>
