@@ -926,7 +926,7 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
             status.confirm_cached(now, snapshot.battery.as_ref());
         }
         if snapshot.battery_unavailable { status.clear_battery(); }
-        if snapshot.dpi.current.is_none() && !(battery_only && snapshot.dpi.profile.is_some()) {
+        if snapshot.dpi.current.is_none() && !snapshot.dpi.writable && !(battery_only && snapshot.dpi.profile.is_some()) {
             if let Some(previous) = previous.and_then(|device| device.basic.as_ref()) {
                 snapshot.dpi = previous.dpi.clone();
                 snapshot.dpi.disable_writes();

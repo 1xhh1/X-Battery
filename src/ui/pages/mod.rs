@@ -437,7 +437,10 @@ fn device_header(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
                 if matches!(page, Page::Light | Page::Keys)
                     || (*page == Page::Perf
                         && basic.dpi.current.is_none()
-                        && basic.polling_rate.current.is_none())
+                        && !basic.dpi.writable
+                        && !basic.dpi.stage_writable
+                        && basic.polling_rate.current.is_none()
+                        && !basic.polling_rate.writable)
                 {
                     return false;
                 }

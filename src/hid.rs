@@ -601,6 +601,40 @@ impl HidDevice {
         None
     }
 
+    /// 仅发送单向 Output report（用于无回复帧的配置命令），返回写句柄是否成功提交。
+    pub fn write_output(&mut self, packet: &[u8], timeout_ms: u32) -> bool {
+        self.write_output_inner(packet, timeout_ms, false)
+    }
+
+    /// 仅通过控制端点 SET_REPORT 发送单向 Output report，返回是否成功提交。
+    pub fn write_control_output(&mut self, packet: &[u8], timeout_ms: u32) -> bool {
+        self.write_output_inner(packet, timeout_ms, true)
+    }
+
+    fn write_output_inner(&mut self, packet: &[u8], timeout_ms: u32, control: bool) -> bool {
+        if !self.writable || packet.is_empty() || packet.len() > self.out_len as usize {
+            return false;
+        }
+        self.drain();
+        let mut padded = vec![0; self.out_len as usize];
+        padded[..packet.len()].copy_from_slice(packet);
+        self.write_ov = Overlapped { h_event: self.write_event, ..Default::default() };
+        let mut written = 0;
+        let ok = unsafe {
+            if control {
+                DeviceIoControl(self.write_handle, winapi::shared::hidclass::IOCTL_HID_SET_OUTPUT_REPORT,
+                    padded.as_mut_ptr().cast(), padded.len() as u32,
+                    core::ptr::null_mut(), 0, &mut written, &mut self.write_ov)
+            } else {
+                WriteFile(self.write_handle, padded.as_ptr().cast(), padded.len() as u32,
+                    &mut written, &mut self.write_ov)
+            }
+        };
+        let success = self.finish_output(ok, written, timeout_ms, control);
+        crate::capture::record(&self.capture_path, if control { "set-output" } else { "write" }, &padded, success);
+        success
+    }
+
     /// 标准 Input report 的被动读取，不向键盘或鼠标发送私有命令。
     pub fn read_report(&mut self, timeout_ms: u32) -> Option<Vec<u8>> {
         if !self.start_read(self.in_len as usize) { return None; }

@@ -19,10 +19,6 @@ enum ProtoKind {
     CorsairBragi { route: u8, query_charging: bool },
     /// 海盗船 Void Elite：`C9 64` → `64 .. <lvl> B1 <state>`。
     CorsairVoidElite,
-    /// 赛睿 Rival 3 Wireless / Gen 2：`00 AA 01` → `AA <pct> .. <chg>`。
-    SteelSeriesRival3,
-    /// 赛睿 Aerox Wireless 鼠标：`00 D2` → `D2 <raw>`（1..=21 为 5% 步进，bit 7 充电）。
-    SteelSeriesAerox,
     /// 赛睿 Apex Pro TKL / Mini 无线键盘：先查链路 `00 BC`，在线后查 `00 D2`。
     SteelSeriesApexPro,
     /// Keychron 无线键盘：Feature `B3 06` → `B4 06 ... [20] = pct`。
@@ -62,27 +58,7 @@ struct ProtoEntry {
 
 /// 精确匹配的只读外设协议表（按具体 VID/PID 登记，避免盲扫不兼容设备）。
 const TABLE: &[ProtoEntry] = &[
-    // ── 海盗船 Corsair ───────────────────────────────────────
-    ProtoEntry {
-        name: "Corsair Dark Core RGB Pro SE",
-        vid: 0x1b1c,
-        pid: 0x1b7f,
-        usage_page: 0xff42,
-        usage: 0x0001,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CorsairBragi { route: 0x09, query_charging: false },
-    },
-    ProtoEntry {
-        name: "Corsair M75 Wireless",
-        vid: 0x1b1c,
-        pid: 0x1bdc,
-        usage_page: 0xff42,
-        usage: 0x0001,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CorsairBragi { route: 0x09, query_charging: false },
-    },
+    // ── 海盗船 Corsair 键盘与耳机（无线鼠标由 corsair_mouse 后端负责读写）──
     ProtoEntry {
         name: "Corsair K65 PLUS Wireless",
         vid: 0x1b1c,
@@ -193,77 +169,7 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Headset,
         proto: ProtoKind::CorsairVoidElite,
     },
-    // ── 赛睿 SteelSeries 鼠标与键盘 ──────────────────────────
-    ProtoEntry {
-        name: "SteelSeries Rival 3 Wireless",
-        vid: 0x1038,
-        pid: 0x1830,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesRival3,
-    },
-    ProtoEntry {
-        name: "SteelSeries Rival 3 Gen 2",
-        vid: 0x1038,
-        pid: 0x1872,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesRival3,
-    },
-    ProtoEntry {
-        name: "SteelSeries Aerox 3 Wireless",
-        vid: 0x1038,
-        pid: 0x1838,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesAerox,
-    },
-    ProtoEntry {
-        name: "SteelSeries Aerox 3 Wireless",
-        vid: 0x1038,
-        pid: 0x183a,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesAerox,
-    },
-    ProtoEntry {
-        name: "SteelSeries Aerox 5 Wireless",
-        vid: 0x1038,
-        pid: 0x1852,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesAerox,
-    },
-    ProtoEntry {
-        name: "SteelSeries Aerox 5 Wireless",
-        vid: 0x1038,
-        pid: 0x1854,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesAerox,
-    },
-    ProtoEntry {
-        name: "SteelSeries Aerox 9 Wireless",
-        vid: 0x1038,
-        pid: 0x1858,
-        usage_page: 0xffc0,
-        usage: 0,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::SteelSeriesAerox,
-    },
+    // ── 赛睿 SteelSeries 键盘（无线鼠标由 steelseries_mouse 后端负责读写）──
     ProtoEntry {
         name: "SteelSeries Apex Pro TKL Wireless",
         vid: 0x1038,
@@ -602,9 +508,7 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
     match proto {
         ProtoKind::CorsairBragi { .. } => i.output_len >= 64 && i.input_len >= 5,
         ProtoKind::CorsairVoidElite => i.output_len >= 2 && i.input_len >= 5,
-        ProtoKind::SteelSeriesRival3 | ProtoKind::SteelSeriesAerox | ProtoKind::SteelSeriesApexPro => {
-            i.output_len >= 64 && i.input_len >= 3
-        }
+        ProtoKind::SteelSeriesApexPro => i.output_len >= 64 && i.input_len >= 3,
         ProtoKind::KeychronKeyboard => i.feature_len >= 64,
         ProtoKind::KeychronTelink => i.output_len >= 21 && i.input_len >= 11,
         ProtoKind::NordicMouse { .. } => i.output_len >= 64 && i.input_len >= 12,
@@ -725,18 +629,6 @@ fn parse_corsair_void_elite(buf: &[u8]) -> Option<Parsed> {
         return None;
     }
     Some(exact_battery(level, Some(d[4] == 4 || d[4] == 5), None))
-}
-
-fn parse_steelseries_rival3(buf: &[u8]) -> Option<Parsed> {
-    let d = if buf.len() >= 5 && buf[0] == 0x00 && buf[1] == 0xaa {
-        &buf[1..]
-    } else {
-        buf
-    };
-    if d.len() >= 4 && d[0] == 0xaa && d[1] <= 100 {
-        return Some(exact_battery(d[1], Some(d[3] != 0), None));
-    }
-    None
 }
 
 fn parse_steelseries_aerox(buf: &[u8]) -> Option<Parsed> {
@@ -971,27 +863,6 @@ fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
                 .or_else(|| dev.transact(&req, QUERY_TIMEOUT_MS, |r| parse_corsair_void_elite(r).is_some()))
                 .ok_or(UNAVAILABLE)?;
             parse_corsair_void_elite(&resp).ok_or_else(|| UNAVAILABLE.into())
-        }
-        ProtoKind::SteelSeriesRival3 => {
-            let mut dev = HidDevice::open(i)?;
-            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
-            req[0] = 0x00;
-            req[1] = 0xaa;
-            req[2] = 0x01;
-            let resp = dev
-                .transact_control_output(&req, QUERY_TIMEOUT_MS, |r| parse_steelseries_rival3(r).is_some())
-                .ok_or(UNAVAILABLE)?;
-            parse_steelseries_rival3(&resp).ok_or_else(|| UNAVAILABLE.into())
-        }
-        ProtoKind::SteelSeriesAerox => {
-            let mut dev = HidDevice::open(i)?;
-            let mut req = vec![0u8; usize::from(i.output_len).clamp(64, 65)];
-            req[0] = 0x00;
-            req[1] = 0xd2;
-            let resp = dev
-                .transact_control_output(&req, QUERY_TIMEOUT_MS, |r| parse_steelseries_aerox(r).is_some())
-                .ok_or(UNAVAILABLE)?;
-            parse_steelseries_aerox(&resp).ok_or_else(|| UNAVAILABLE.into())
         }
         ProtoKind::SteelSeriesApexPro => {
             let mut dev = HidDevice::open(i)?;
@@ -1238,11 +1109,7 @@ mod tests {
     }
 
     #[test]
-    fn steelseries_mice_and_keyboard_parsers_handle_steps_and_percentages() {
-        assert_eq!(
-            parse_steelseries_rival3(&[0x00, 0xaa, 65, 0x00, 0x01]),
-            Some(exact_battery(65, Some(true), None))
-        );
+    fn steelseries_keyboard_parser_handles_steps_and_percentages() {
         assert_eq!(
             parse_steelseries_aerox(&[0x00, 0xd2, 0x80 | 15]),
             Some(estimated_battery(70, Some(true)))
@@ -1347,6 +1214,12 @@ mod tests {
         // 现有 SteelSeries Nova 耳机（0x2232）绝不能被 readonly_table 误匹配。
         let nova5 = iface(0x1038, 0x2232, 0xffc0, 0x0001, 3, (65, 65, 0));
         assert!(match_entry(&nova5).is_none());
+
+        // 已升级为完整读写后端的赛睿/海盗船无线鼠标不再由 readonly_table 重复认领。
+        let aerox3 = iface(0x1038, 0x1838, 0xffc0, 0x0001, 3, (65, 65, 0));
+        assert!(match_entry(&aerox3).is_none());
+        let dark_core = iface(0x1b1c, 0x1b7f, 0xff42, 0x0001, 1, (65, 65, 0));
+        assert!(match_entry(&dark_core).is_none());
 
         let kp40 = iface(0x20bc, 0x515c, 0x00ff, 0x0003, 1, (64, 64, 0));
         assert_eq!(match_entry(&kp40).map(|e| e.name), Some("Beitong KP40D"));

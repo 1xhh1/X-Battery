@@ -146,12 +146,27 @@ Windows 已向经典蓝牙、双模或纯 BLE / GATT 设备提供电量时，程
 
 每轮只发送 `00 08 00 07`（`id_custom_get_value` 通道 0 值 7）只读查询，严格校验 `08 00 07` 回显头并仅接受 `1～100%` 电量；拒绝 `0%`（避免不支持电池查询的有线 VIA 键盘原样回显造成误报）与 `0xFF` 未实现回复。无电池响应的接口自动退避 5 分钟（拔出后清理），不反复轮询，也不开放键位或灯效写入。后台查询间隔上限 15 秒，有效样本 120 秒过期，充电状态保持未知。
 
-## 表驱动只读协议（海盗船 / 赛睿鼠键 / Keychron / PS4·Switch·北通手柄 / 公模鼠标）
+## 赛睿（SteelSeries）无线鼠标（电量 + DPI / 回报率配置）
+
+通过独立读写后端 `steelseries_mouse`（协议字节与 TrueMove Air 传感器 CPI 编码表参考 `flozz/rivalcfg` WTFPL），严格限定 `VID 0x1038`、`Usage Page 0xFFC0` 与 `MI_03` 通道，支持以下无线鼠标（2.4G 无线与 USB 有线双模，后台轮询间隔上限 10 秒，有效样本 120 秒过期，当前已完成协议编码单测，待实机回归验收）：
+
+- **Rival 3 Wireless / Gen 2**（`1830` / `1872`）：支持电量与充电态读取、100–18000 DPI（步进 100）写入并保存板载内存，以及 125/250/500/1000 Hz 回报率写入。
+- **Aerox 3 / 5 / 9 Wireless 与 Prime / Prime Mini Wireless**（含 CS2 / Destiny 2 / Diablo IV / WOW 限定版 PID）：支持电量与充电态读取、100–18000 DPI（步进 100）写入并保存，以及 125/250/500/1000 Hz 回报率写入。
+- 说明：上述赛睿鼠标固件未提供 DPI / 回报率实时读回命令，软件不伪造当前值，写入前会先探测电量确认设备在线。
+
+## 海盗船（Corsair）Bragi / Slipstream 无线鼠标（电量 + DPI / 回报率配置）
+
+通过独立读写后端 `corsair_mouse`（Bragi 属性与 Slipstream 路由参考 GPL-3.0 项目 `jurkovic-nikola/OpenLinkHub`），严格限定 `VID 0x1B1C`、`Usage Page 0xFF42` 与 `Usage 0x0001`，全程保持设备原有硬件模式（不切入软件灯控模式，后台轮询间隔上限 10 秒，有效样本 120 秒过期，当前已完成协议编码单测，待实机回归验收）：
+
+- **支持电量/充电态读取、DPI 读写与回读校验**：Dark Core RGB Pro / Pro SE（`1B7E/1B7F/1B80/1B81`）、M75 Wireless / Air（`1BF1/2B08/1BF2`）、M65 RGB Ultra Wireless（`1BB5/1BD6`）、Sabre RGB Pro Wireless（`1B98`）、Nightsabre Wireless（`1BB8`）、Scimitar RGB Elite / SE Wireless（`1BDB/2B22`）、Ironclaw RGB / SE Wireless（`1B4C/2B32`）、Katar Pro Wireless（`1B94`）、Harpoon RGB Wireless（`1B5E/1B65`），以及通用 Slipstream 接收器（`1BDC/2B00/1BA6`，运行时自动探测鼠标 DPI 属性，若配对非鼠标则自动降级为只读电量）。
+- **支持回报率读写**：Katar Pro Wireless（同步写鼠标与接收器，125–1000 Hz）、Slipstream 接收器（`1BDC/2B00`，125–1000 Hz）、M75 Wireless USB（125–8000 Hz）、M75 Air / M65 RGB Ultra USB（125–2000 Hz）；其余型号支持回报率只读查询。
+
+## 表驱动只读协议（海盗船键鼠外设 / 赛睿键盘 / Keychron / PS4·Switch·北通手柄 / 公模鼠标）
 
 通过统一的 `readonly_table` 表驱动只读后端，按精确 `(VID, PID)`、UsagePage/Usage、接口编号与报告容量匹配接入以下只读电量型号（仅读取电量与已知充电/离线状态，不开放配置写入，后台查询间隔上限 15 秒，有效样本 120 秒过期；部分协议帧参考自 GPL-3.0 项目 `s0ng1v/Octans`，待实机持续验收）：
 
-- **海盗船 Corsair**：Dark Core RGB Pro SE（`1B1C:1B7F`）、M75 Wireless（`1B1C:1BDC`）、K65 PLUS Wireless（`1B1C:2B07`）、Void v2 Wireless（`2A08`）、Virtuoso Max / RGB SE / RGB XT（`2A02/0A40/0A3E/0A3D/0A64/0A62`，SE/XT 含 `0x10` 充电态）、HS80 Max / RGB（`0A97/0A69`）、Void Elite Wireless（`0A55`）。
-- **赛睿 SteelSeries 鼠标与键盘**：Rival 3 Wireless / Gen 2（`1038:1830/1872`）、Aerox 3 / 5 / 9 Wireless（`1838/183A/1852/1854/1858`）、Apex Pro TKL / Mini Wireless（`1644/1624`，先查链路 `00 BC` 再读电量 `00 D2`）。
+- **海盗船 Corsair（键盘与耳机）**：K65 PLUS Wireless（`1B1C:2B07`）、Void v2 Wireless（`2A08`）、Virtuoso Max / RGB SE / RGB XT（`2A02/0A40/0A3E/0A3D/0A64/0A62`，SE/XT 含 `0x10` 充电态）、HS80 Max / RGB（`0A97/0A69`）、Void Elite Wireless（`0A55`）。
+- **赛睿 SteelSeries（键盘）**：Apex Pro TKL / Mini Wireless（`1038:1644/1624`，先查链路 `00 BC` 再读电量 `00 D2`）。
 - **Keychron 渴创**：无线键盘与接收器（`3434:D028/D048/D031/D026`，Feature `B3 06`）、1K 鼠标（`3434:D030`，Telink `51 06`）与 4K/8K 鼠标（`3434:D03C/D037/D041/D045/D046/D049`，Nordic `41 00 81 01`）。
 - **主机与国产手柄**：Sony DualShock 4（`054C:05C4/09CC` USB/蓝牙与 `054C:0BA0` 官方无线适配器）、Nintendo Switch Pro / Joy-Con（`057E:2009/2006/2007`，被动监听 `0x30`）、北通鲲鹏 KP40D（`20BC:515C`，2.4G `02 15` 精确百分比与充电态）。
 - **公模只读鼠标**：Scyrox 赛洛斯（`3554:F5F4/F5F7/F517/F5F6/F515`，CompX 17B）、VAXEE（`3057:0001..0004`，Feature `0x0E` 5% 步进）、酷冷至尊 Cooler Master MM712 / MM731（`2516:01B7/0169/0167`）。
