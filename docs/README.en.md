@@ -59,7 +59,7 @@
     </td>
     <td width="50%" valign="top">
       <h3>Always Visible on Your Taskbar</h3>
-      Compact taskbar battery strip (dockable on either the Left or Right side) displays device icons, percentages and charging status. Automatically hides in full-screen apps; click anytime to open quick view.
+      Compact taskbar battery strip (dockable on Left or Right, with hover highlight and per-device visibility toggles) displays device icons, percentages and charging status. Automatically hides in full-screen apps; click anytime to open quick view.
     </td>
   </tr>
   <tr>
@@ -129,19 +129,19 @@
 
 | Edition | Download | Highlights |
 | :--- | :--- | :--- |
-| **Microsoft Store (Recommended)** | [Install from Microsoft Store](https://apps.microsoft.com/detail/9nrc8hcd4bz7?hl=en-US) | Silent daily update check, one-click update with live progress bar, Windows low-battery notifications and clean uninstall |
+| **Microsoft Store (Recommended)** | [Install from Microsoft Store](https://apps.microsoft.com/detail/9nrc8hcd4bz7?hl=en-US) | Silent daily update check, one-click update with live progress bar, Windows low/full battery notifications and clean uninstall |
 | **Portable Build** | [Download from GitHub Releases](https://github.com/youmikk/X-Battery/releases/latest) | Single standalone executable; exit and replace to upgrade (no auto-update checks or system notifications) |
 
 ### Three Steps to Start
 
 1. **Connect &amp; launch**: Connect peripherals using a supported mode from the [compatibility guide](COMPATIBILITY.en.md); X-Battery discovers devices and populates battery and settings automatically.
-2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Click a supported mouse or headset to expand DPI or audio controls.
-3. **Customize**: Rename devices, override icons and reorder cards in device details; adjust taskbar side (Left / Right), theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
+2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Left-click any device to expand its inline controls/drawer, or right-click to jump straight to Device Details.
+3. **Customize**: Rename devices, override icons, toggle taskbar visibility and set per-device low-battery thresholds in device details; adjust taskbar side (Left / Right), global low-battery threshold, full-charge alerts, theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
 
-### Latest Release `v1.5.3`
+### Latest Release `v1.5.4`
 
-- Add a live Microsoft Store download/install progress bar; clicking "Later" or pressing `Esc` in the update dialog now closes only the dialog while keeping the home banner visible.
-- Unify in-app device icons with Windows Fluent taskbar glyphs (keeping a subtle gray tone in-app), and add a Left / Right taskbar strip position option (defaults to Right) when taskbar display is enabled. See the [full changelog](../CHANGELOG.md).
+- Add Win11-style hover highlight feedback to the taskbar battery strip and per-device "Show in taskbar" toggles in Device Preferences.
+- Add customizable low-battery thresholds (10%–30% global default with per-device overrides) and an optional full-battery Windows notification (Store edition, off by default); unify tray quick-view drawers with inline Details links and right-click jump to Device Details. See the [full changelog](../CHANGELOG.md).
 
 <a id="requirements"></a>
 
