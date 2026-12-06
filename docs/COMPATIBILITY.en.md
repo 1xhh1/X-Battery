@@ -134,11 +134,17 @@ Logitech supports `0x2202` extended DPI reads and validated scalar writes, with 
 
 ## generic Bluetooth devices
 
-When Windows already exposes a battery level for a connected classic or dual-mode Bluetooth device, the app can display it without a vendor protocol. It does not send query, pairing, audio or settings commands. This applies to mice, keyboards, headsets, speakers and controllers that Windows has identified, and their names and device types remain editable in the app.
+When Windows already exposes a battery level for a connected classic, dual-mode or pure BLE / GATT Bluetooth device, the app can display it without a vendor protocol. It does not send query, pairing, audio or settings commands. This applies to mice, keyboards, headsets, speakers and controllers that Windows has identified, and their names and device types remain editable in the app.
 
-Only currently connected, remembered Bluetooth devices are enumerated, with the Bluetooth address providing a stable identity. Battery data comes from a Windows PnP cached property and is accepted only for complete `BYTE` or `UINT32` values in the `0–100` range. Conflicting values from several nodes for one address, missing cache data, invalid values and disconnected devices do not create a new reading. Re-reading an unchanged cached value does not renew its measurement time, and charging remains unknown. The system Bluetooth card is merged with vendor and standard HID routes for the same physical device through the PnP Container ID; older drivers without container information use a conservative address-and-name fallback.
+Discovery aggregates classic Bluetooth (`BTHENUM`) and BLE / GATT (`BTHLE` / `BTHLEDEVICE`) PnP nodes by normalized 12-hex Bluetooth address and strips system suffixes such as `Hands-Free AG Audio`. Battery data comes from Windows `DEVPKEY_Bluetooth_Battery` and is accepted only for complete `BYTE` or `UINT32` values in the `0–100` range. Conflicting values across nodes for one address, missing data, invalid values and disconnected devices do not create a new reading. Pure BLE / GATT nodes are verified for live connection via WinRT `BluetoothLEDevice` / `BluetoothDevice` `ConnectionStatus` and `DEVPKEY_Aep_IsConnected` so stale disconnected caches are filtered out. Re-reading an unchanged cached value does not renew its measurement time, and charging remains unknown. The system Bluetooth card is merged with vendor and standard HID routes for the same physical device through the PnP Container ID, with a conservative address-and-name fallback for older drivers.
 
-The background query interval is 30 seconds, and valid samples expire after 120 seconds. This implementation covers classic Bluetooth and dual-mode devices with a classic Bluetooth node. Headsets or other devices that appear only through BLE / GATT may still require a separate WinRT implementation and must not be presented as universal brand support. No local Bluetooth hardware was available for acceptance testing, so sleep caching, wake recovery and multiple simultaneous devices still require hardware verification.
+The background query interval is 30 seconds, and valid samples expire after 120 seconds. Sleep caching, wake recovery and diverse BLE firmware behavior continue to be validated on hardware.
+
+## Generic VIA / QMK wireless keyboards
+
+Supports keyboards exposing the standard QMK / VIA Raw HID endpoint (`FF60:0061`) with the wireless battery custom-value extension. Discovery requires 33-byte input and output capacities with a descriptor-proven sole unnumbered Report `0`, and excludes vendor receivers known to use non-VIA proprietary protocols on `FF60:0061`.
+
+Each poll sends only `00 08 00 07` (`id_custom_get_value`, channel 0, value 7), verifies the `08 00 07` reply header and accepts `1–100%` only (rejecting `0%` echoes from wired non-battery VIA boards and `0xFF` unhandled replies). Non-battery endpoints enter a 5-minute negative backoff cleared on unplug. No keymap or lighting writes are exposed; the polling cap is 15 seconds, samples expire after 120 seconds, and charging remains unknown.
 
 ## CompX power-only receivers
 

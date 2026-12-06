@@ -21,6 +21,7 @@ use windows_future::{AsyncOperationProgressHandler, AsyncStatus};
 
 pub enum Completion {
     Checked(Vec<StorePackageUpdate>),
+    Downloaded,
     Installed,
     Canceled,
 }
@@ -126,14 +127,52 @@ fn failure(error: windows::core::Error) -> Failure {
     Failure::Windows(error.code().0)
 }
 
-fn transfer_result(state: StorePackageUpdateState) -> Result<Completion, Failure> {
+fn transfer_result(state: StorePackageUpdateState, success: Completion) -> Result<Completion, Failure> {
     match state {
-        StorePackageUpdateState::Completed => Ok(Completion::Installed),
+        StorePackageUpdateState::Completed => Ok(success),
         StorePackageUpdateState::Canceled => Ok(Completion::Canceled),
         StorePackageUpdateState::ErrorLowBattery => Err(Failure::LowBattery),
         StorePackageUpdateState::ErrorWiFiRecommended => Err(Failure::WifiRecommended),
         StorePackageUpdateState::ErrorWiFiRequired => Err(Failure::WifiRequired),
         _ => Err(Failure::Unexpected),
+    }
+}
+
+fn track_transfer(
+    operation: windows_future::IAsyncOperationWithProgress<
+        windows::Services::Store::StorePackageUpdateResult,
+        StorePackageUpdateStatus,
+    >,
+    success: fn() -> Completion,
+) -> Pending {
+    let progress = Arc::new(AtomicU16::new(0));
+    let progress_cb = Arc::clone(&progress);
+    let _ = operation.SetProgress(&AsyncOperationProgressHandler::new(
+        move |_, status: windows::core::Ref<'_, StorePackageUpdateStatus>| {
+            if let Some(status) = status.as_ref() {
+                if let Some(encoded) = encode_status(status) {
+                    progress_cb.store(encoded, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        },
+    ));
+    let cancellation = operation.clone();
+    Pending {
+        poll: Box::new(move || {
+            match operation.Status().map_err(failure)? {
+                AsyncStatus::Started => return Ok(None),
+                AsyncStatus::Canceled => return Ok(Some(Completion::Canceled)),
+                _ => {}
+            }
+            let result = operation.GetResults().map_err(failure)?;
+            transfer_result(result.OverallState().map_err(failure)?, success()).map(Some)
+        }),
+        cancel: Box::new(move || {
+            let _ = cancellation.Cancel();
+        }),
+        progress: Some(progress),
+        deadline: None,
     }
 }
 
@@ -179,6 +218,29 @@ impl Api {
         })
     }
 
+    /// 仅下载更新包而不立即关闭安装，用于在应用运行时长不足 60 秒时提前拉取更新包。
+    pub fn download(
+        &self,
+        updates: &[StorePackageUpdate],
+    ) -> Result<Pending, Failure> {
+        let packages: IIterable<StorePackageUpdate> =
+            updates.iter().cloned().map(Some).collect::<Vec<_>>().into();
+        let silent = self.context.CanSilentlyDownloadStorePackageUpdates().unwrap_or(false);
+        crate::diagnostics::event(
+            "store_update_started",
+            if silent { "silent_download" } else { "interactive_download" },
+        );
+        let operation = if silent {
+            self.context
+                .TrySilentDownloadStorePackageUpdatesAsync(&packages)
+        } else {
+            self.context
+                .RequestDownloadStorePackageUpdatesAsync(&packages)
+        }
+        .map_err(failure)?;
+        Ok(track_transfer(operation, || Completion::Downloaded))
+    }
+
     pub fn update(
         &self,
         updates: &[StorePackageUpdate],
@@ -195,35 +257,7 @@ impl Api {
                 .RequestDownloadAndInstallStorePackageUpdatesAsync(&packages)
         }
         .map_err(failure)?;
-        let progress = Arc::new(AtomicU16::new(0));
-        let progress_cb = Arc::clone(&progress);
-        let _ = operation.SetProgress(&AsyncOperationProgressHandler::new(
-            move |_, status: windows::core::Ref<'_, StorePackageUpdateStatus>| {
-                if let Some(status) = status.as_ref() {
-                    if let Some(encoded) = encode_status(status) {
-                        progress_cb.store(encoded, Ordering::Relaxed);
-                    }
-                }
-                Ok(())
-            },
-        ));
-        let cancellation = operation.clone();
-        Ok(Pending {
-            poll: Box::new(move || {
-                match operation.Status().map_err(failure)? {
-                    AsyncStatus::Started => return Ok(None),
-                    AsyncStatus::Canceled => return Ok(Some(Completion::Canceled)),
-                    _ => {}
-                }
-                let result = operation.GetResults().map_err(failure)?;
-                transfer_result(result.OverallState().map_err(failure)?).map(Some)
-            }),
-            cancel: Box::new(move || {
-                let _ = cancellation.Cancel();
-            }),
-            progress: Some(progress),
-            deadline: None,
-        })
+        Ok(track_transfer(operation, || Completion::Installed))
     }
 }
 
@@ -261,15 +295,27 @@ mod tests {
     #[test]
     fn combined_update_completion_means_installed() {
         assert!(matches!(
-            transfer_result(StorePackageUpdateState::Completed),
+            transfer_result(StorePackageUpdateState::Completed, Completion::Installed),
             Ok(Completion::Installed)
+        ));
+    }
+
+    #[test]
+    fn download_only_completion_means_downloaded() {
+        assert!(matches!(
+            transfer_result(StorePackageUpdateState::Completed, Completion::Downloaded),
+            Ok(Completion::Downloaded)
         ));
     }
 
     #[test]
     fn store_cancellation_is_not_reported_as_success() {
         assert!(matches!(
-            transfer_result(StorePackageUpdateState::Canceled),
+            transfer_result(StorePackageUpdateState::Canceled, Completion::Installed),
+            Ok(Completion::Canceled)
+        ));
+        assert!(matches!(
+            transfer_result(StorePackageUpdateState::Canceled, Completion::Downloaded),
             Ok(Completion::Canceled)
         ));
     }
@@ -284,7 +330,8 @@ mod tests {
             StorePackageUpdateState::Pending,
             StorePackageUpdateState::Deploying,
         ] {
-            assert!(transfer_result(state).is_err());
+            assert!(transfer_result(state, Completion::Installed).is_err());
+            assert!(transfer_result(state, Completion::Downloaded).is_err());
         }
     }
 

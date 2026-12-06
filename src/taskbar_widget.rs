@@ -551,7 +551,9 @@ impl TaskbarWidget {
             return;
         }
         self.taskbar.set(taskbar);
-        self.hwnd.set(create_strip_window(taskbar));
+        let hwnd = create_strip_window(taskbar);
+        crate::win32::disable_window_ime(hwnd);
+        self.hwnd.set(hwnd);
     }
 
     fn paint_and_position(&self) {

@@ -60,15 +60,25 @@ impl StoreUpdates {
 
     pub(super) fn view(&self) -> crate::store::View {
         let mut view = self.controller.view();
-        if self.preparation.borrow().is_some() {
+        if let Some(job) = self.preparation.borrow().as_ref() {
             view.phase = crate::store::Phase::Preparing;
             view.failure = None;
+            view.restart_wait_secs = if job.action == StorePreparationAction::Install {
+                self.controller.restart_wait_secs()
+            } else {
+                None
+            };
         }
         view
     }
 
     pub(super) fn busy(&self) -> bool {
         self.controller.installing() || self.preparation.borrow().is_some()
+    }
+
+    /// 是否需要高频（200ms）轮询商店状态（包括检查中、下载中、准备中与安装中）。
+    pub(super) fn polling(&self) -> bool {
+        self.busy() || self.controller.view().phase.busy()
     }
 
     pub(super) fn close_action(&self, mode: &str, tray_enabled: bool, taskbar_available: bool) -> WindowCloseAction {

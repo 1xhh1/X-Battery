@@ -1,11 +1,11 @@
-//! Windows-connected Bluetooth devices whose cached battery is exposed as a PnP property.
+//! Windows-connected Classic Bluetooth and BLE / GATT devices whose battery is exposed via PnP.
 use super::*;
 use crate::win32::{FreeLibrary, GetProcAddress, Handle};
 use std::{
     collections::{BTreeSet, HashMap},
     ffi::c_void,
     sync::{Mutex, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 use winapi::shared::guiddef::GUID;
 
@@ -17,10 +17,18 @@ const DIGCF_DEVICEINTERFACE: u32 = 0x0000_0010;
 const DEVPROP_TYPE_BYTE: u32 = 3;
 const DEVPROP_TYPE_UINT32: u32 = 7;
 const DEVPROP_TYPE_GUID: u32 = 13;
+const DEVPROP_TYPE_BOOLEAN: u32 = 17;
 const DEVPROP_TYPE_STRING: u32 = 18;
+const SPDRP_DEVICEDESC: u32 = 0;
+const SPDRP_FRIENDLYNAME: u32 = 12;
 const BLUETOOTH_MAX_NAME_SIZE: usize = 248;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+const BT_SIG_BASE_UUID_TAIL: &str = "00805F9B34FB";
+const RO_INIT_MULTITHREADED: i32 = 1;
+const S_OK: i32 = 0;
+const S_FALSE: i32 = 1;
+const RPC_E_CHANGED_MODE: i32 = -2147417850; // 0x80010106
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -57,6 +65,49 @@ const CONTAINER: DevPropKey = DevPropKey {
         Data4: [0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c],
     },
     pid: 2,
+};
+
+/// `DEVPKEY_Aep_IsConnected` — Windows PnP 连接状态属性，用于辅助判断纯 BLE 节点是否在线。
+const AEP_IS_CONNECTED: DevPropKey = DevPropKey {
+    fmtid: GUID {
+        Data1: 0x83da_6326,
+        Data2: 0x97a6,
+        Data3: 0x4088,
+        Data4: [0x94, 0x53, 0xa1, 0x92, 0x3f, 0x57, 0x3b, 0x29],
+    },
+    pid: 15,
+};
+
+/// `DEVPKEY_Bluetooth_ClassOfDevice` — 蓝牙设备类别，用于推断鼠标/键盘/耳机/手柄。
+const CLASS_OF_DEVICE: DevPropKey = DevPropKey {
+    fmtid: GUID {
+        Data1: 0x2bd6_7d8b,
+        Data2: 0x8beb,
+        Data3: 0x48d5,
+        Data4: [0x87, 0xe0, 0x6c, 0xda, 0x34, 0x28, 0x04, 0x0a],
+    },
+    pid: 10,
+};
+
+const IID_IASYNC_INFO: GUID = GUID {
+    Data1: 0x0000_0036,
+    Data2: 0x0000,
+    Data3: 0x0000,
+    Data4: [0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+
+const IID_IBLUETOOTH_DEVICE_STATICS: GUID = GUID {
+    Data1: 0x0991_df51,
+    Data2: 0x57db,
+    Data3: 0x4725,
+    Data4: [0xbb, 0xd7, 0x84, 0xf6, 0x43, 0x27, 0xec, 0x2c],
+};
+
+const IID_IBLUETOOTH_LE_DEVICE_STATICS: GUID = GUID {
+    Data1: 0xc8cf_1a19,
+    Data2: 0xf0b6,
+    Data3: 0x4bf0,
+    Data4: [0x86, 0x89, 0x41, 0x30, 0x3d, 0xe2, 0xd9, 0xf4],
 };
 
 const HID_DEVICE_INTERFACE: crate::win32::Guid = crate::win32::Guid {
@@ -182,6 +233,189 @@ extern "system" {
         required: *mut u32,
         flags: u32,
     ) -> i32;
+    fn SetupDiGetDeviceRegistryPropertyW(
+        device_set: Handle,
+        device: *const SpDevInfoData,
+        property: u32,
+        reg_type: *mut u32,
+        buffer: *mut u8,
+        size: u32,
+        required: *mut u32,
+    ) -> i32;
+}
+
+#[repr(C)]
+struct HStringHeader {
+    reserved: [u8; 24],
+}
+
+type RoInitFn = unsafe extern "system" fn(i32) -> i32;
+type RoUninitFn = unsafe extern "system" fn();
+type RoGetFactoryFn = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32;
+type WinStrRefFn =
+    unsafe extern "system" fn(*const u16, u32, *mut HStringHeader, *mut *mut c_void) -> i32;
+
+struct WinRtBtApi {
+    ro_init: RoInitFn,
+    ro_uninit: RoUninitFn,
+    ro_factory: RoGetFactoryFn,
+    win_str_ref: WinStrRefFn,
+}
+
+impl WinRtBtApi {
+    fn load() -> Option<&'static Self> {
+        static API: OnceLock<Option<WinRtBtApi>> = OnceLock::new();
+        API.get_or_init(|| unsafe {
+            let module = LoadLibraryExW(
+                crate::win32::to_wide("combase.dll").as_ptr(),
+                core::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            );
+            if module.is_null() {
+                return None;
+            }
+            let ro_init = GetProcAddress(module, c"RoInitialize".as_ptr().cast());
+            let ro_uninit = GetProcAddress(module, c"RoUninitialize".as_ptr().cast());
+            let ro_factory = GetProcAddress(module, c"RoGetActivationFactory".as_ptr().cast());
+            let win_str_ref =
+                GetProcAddress(module, c"WindowsCreateStringReference".as_ptr().cast());
+            if ro_init.is_null()
+                || ro_uninit.is_null()
+                || ro_factory.is_null()
+                || win_str_ref.is_null()
+            {
+                FreeLibrary(module);
+                return None;
+            }
+            Some(WinRtBtApi {
+                ro_init: core::mem::transmute::<*mut c_void, RoInitFn>(ro_init),
+                ro_uninit: core::mem::transmute::<*mut c_void, RoUninitFn>(ro_uninit),
+                ro_factory: core::mem::transmute::<*mut c_void, RoGetFactoryFn>(ro_factory),
+                win_str_ref: core::mem::transmute::<*mut c_void, WinStrRefFn>(win_str_ref),
+            })
+        })
+        .as_ref()
+    }
+}
+
+#[inline]
+unsafe fn com_vtable(obj: *mut c_void) -> *const *const c_void {
+    *(obj as *const *const *const c_void)
+}
+
+#[inline]
+unsafe fn com_release(obj: *mut c_void) {
+    if obj.is_null() {
+        return;
+    }
+    let release: unsafe extern "system" fn(*mut c_void) -> u32 =
+        core::mem::transmute(*com_vtable(obj).add(2));
+    let _ = release(obj);
+}
+
+/// 按 48 位 MAC 地址直接查询 WinRT `BluetoothLEDevice` 或 `BluetoothDevice` 的连接状态。
+/// 仅查询缓存/内核状态，不发起蓝牙空中扫描，且只调用 `Release` 而不调用 `Close` 以免断开设备。
+fn winrt_connection_status(address: u64, is_ble: bool) -> Option<bool> {
+    if address == 0 {
+        return None;
+    }
+    let api = WinRtBtApi::load()?;
+    let hr_ro = unsafe { (api.ro_init)(RO_INIT_MULTITHREADED) };
+    let need_uninit = hr_ro == S_OK || hr_ro == S_FALSE;
+    if hr_ro < 0 && hr_ro != RPC_E_CHANGED_MODE {
+        return None;
+    }
+
+    let result = (|| unsafe {
+        let class_name = if is_ble {
+            "Windows.Devices.Bluetooth.BluetoothLEDevice"
+        } else {
+            "Windows.Devices.Bluetooth.BluetoothDevice"
+        };
+        let wide = crate::win32::to_wide(class_name);
+        let mut header = HStringHeader { reserved: [0; 24] };
+        let mut hstr: *mut c_void = core::ptr::null_mut();
+        if (api.win_str_ref)(
+            wide.as_ptr(),
+            (wide.len() - 1) as u32,
+            &mut header,
+            &mut hstr,
+        ) < 0
+        {
+            return None;
+        }
+        let iid = if is_ble {
+            &IID_IBLUETOOTH_LE_DEVICE_STATICS
+        } else {
+            &IID_IBLUETOOTH_DEVICE_STATICS
+        };
+        let mut factory: *mut c_void = core::ptr::null_mut();
+        if (api.ro_factory)(hstr, iid, &mut factory) < 0 || factory.is_null() {
+            return None;
+        }
+
+        // IBluetoothLEDeviceStatics::FromBluetoothAddressAsync 在槽位 7；
+        // IBluetoothDeviceStatics::FromBluetoothAddressAsync 在槽位 8。
+        let from_addr_slot = if is_ble { 7 } else { 8 };
+        let from_addr: unsafe extern "system" fn(*mut c_void, u64, *mut *mut c_void) -> i32 =
+            core::mem::transmute(*com_vtable(factory).add(from_addr_slot));
+        let mut op: *mut c_void = core::ptr::null_mut();
+        let hr_op = from_addr(factory, address, &mut op);
+        com_release(factory);
+        if hr_op < 0 || op.is_null() {
+            return None;
+        }
+
+        let qi: unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> i32 =
+            core::mem::transmute(*com_vtable(op).add(0));
+        let mut async_info: *mut c_void = core::ptr::null_mut();
+        let mut connected = None;
+        if qi(op, &IID_IASYNC_INFO, &mut async_info) >= 0 && !async_info.is_null() {
+            let get_status: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
+                core::mem::transmute(*com_vtable(async_info).add(7));
+            let mut status = 0i32;
+            for _ in 0..100 {
+                if get_status(async_info, &mut status) < 0 || status != 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if status == 1 {
+                let get_results: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> i32 =
+                    core::mem::transmute(*com_vtable(op).add(8));
+                let mut dev: *mut c_void = core::ptr::null_mut();
+                if get_results(op, &mut dev) >= 0 && !dev.is_null() {
+                    // IBluetoothLEDevice::get_ConnectionStatus 在槽位 9；
+                    // IBluetoothDevice::get_ConnectionStatus 在槽位 12。
+                    let conn_slot = if is_ble { 9 } else { 12 };
+                    let get_conn: unsafe extern "system" fn(*mut c_void, *mut i32) -> i32 =
+                        core::mem::transmute(*com_vtable(dev).add(conn_slot));
+                    let mut conn_val = -1i32;
+                    if get_conn(dev, &mut conn_val) >= 0 {
+                        connected = Some(conn_val == 1);
+                    }
+                    com_release(dev);
+                }
+            }
+            if status == 0 {
+                let cancel: unsafe extern "system" fn(*mut c_void) -> i32 =
+                    core::mem::transmute(*com_vtable(async_info).add(9));
+                let _ = cancel(async_info);
+            } else {
+                let close: unsafe extern "system" fn(*mut c_void) -> i32 =
+                    core::mem::transmute(*com_vtable(async_info).add(10));
+                let _ = close(async_info);
+            }
+            com_release(async_info);
+        }
+        com_release(op);
+        connected
+    })();
+
+    if need_uninit {
+        unsafe { (api.ro_uninit)() };
+    }
+    result
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,11 +423,20 @@ struct Candidate {
     address: String,
     name: String,
     class_of_device: u32,
+    audio_hint: bool,
+}
+
+fn valid_bluetooth_mac(value: &str) -> bool {
+    value.len() == 12
+        && value.bytes().all(|b| b.is_ascii_hexdigit())
+        && value.bytes().any(|b| b != b'0')
+        && !value.eq_ignore_ascii_case(BT_SIG_BASE_UUID_TAIL)
 }
 
 fn normalize_address(value: &str) -> Option<String> {
     let address: String = value.chars().filter(char::is_ascii_hexdigit).collect();
-    (address.len() == 12).then(|| address.to_ascii_uppercase())
+    let upper = address.to_ascii_uppercase();
+    valid_bluetooth_mac(&upper).then_some(upper)
 }
 
 fn first_hex_run(value: &str, minimum: usize) -> Option<String> {
@@ -203,7 +446,10 @@ fn first_hex_run(value: &str, minimum: usize) -> Option<String> {
             run.push(character);
         } else {
             if run.len() >= minimum {
-                return Some(run[..minimum].to_ascii_uppercase());
+                let candidate = run[..minimum].to_ascii_uppercase();
+                if valid_bluetooth_mac(&candidate) {
+                    return Some(candidate);
+                }
             }
             run.clear();
         }
@@ -218,8 +464,72 @@ fn address_from_id(id: &str) -> Option<String> {
             return Some(address);
         }
     }
+    // 兼容 BTHLEDEVICE\..._<MAC>\... 以及经典蓝牙 HFP 服务节点 BTHENUM\...&<MAC>_C00000000。
+    let bytes = upper.as_bytes();
+    let mut best: Option<String> = None;
+    for (idx, &ch) in bytes.iter().enumerate() {
+        if (ch == b'_' || ch == b'&') && idx + 13 <= bytes.len() {
+            let slice = &upper[idx + 1..idx + 13];
+            let after = bytes.get(idx + 13).copied();
+            let bounded = matches!(after, None | Some(b'\\' | b'&' | b'_'));
+            if bounded && valid_bluetooth_mac(slice) {
+                best = Some(slice.to_string());
+            }
+        }
+    }
+    if best.is_some() {
+        return best;
+    }
     let tail = upper.rsplit(['-', '#', '\\']).next().unwrap_or(&upper);
     normalize_address(tail).or_else(|| first_hex_run(tail, 12))
+}
+
+fn parse_address_u64(address: &str) -> Option<u64> {
+    valid_bluetooth_mac(address)
+        .then(|| u64::from_str_radix(address, 16).ok())
+        .flatten()
+}
+
+fn clean_device_name(raw: &str) -> String {
+    let mut name = raw.trim().to_string();
+    for suffix in [
+        " Hands-Free AG Audio",
+        " Hands-Free",
+        " 免提音频",
+        " 免提",
+    ] {
+        if name.len() >= suffix.len() {
+            let split = name.len() - suffix.len();
+            if name.is_char_boundary(split) && name[split..].eq_ignore_ascii_case(suffix) {
+                name.truncate(split);
+                name = name.trim_end().to_string();
+            }
+        }
+    }
+    name
+}
+
+fn is_bluetooth_instance_id(upper_id: &str) -> bool {
+    upper_id.starts_with("BTHENUM\\")
+        || upper_id.starts_with("BTHLE\\")
+        || upper_id.starts_with("BTHLEDEVICE\\")
+}
+
+fn is_live_ble_connected(
+    winrt_conn: Option<bool>,
+    classic_conn: Option<bool>,
+    pnp_conn: Option<bool>,
+) -> bool {
+    if winrt_conn == Some(true) || classic_conn == Some(true) {
+        return true;
+    }
+    if winrt_conn == Some(false) {
+        return false;
+    }
+    if classic_conn == Some(false) {
+        return pnp_conn == Some(true);
+    }
+    pnp_conn == Some(true)
 }
 
 fn connected_devices() -> Result<Vec<Candidate>, String> {
@@ -264,6 +574,7 @@ fn connected_devices() -> Result<Vec<Candidate>, String> {
                     address,
                     name,
                     class_of_device: info.class_of_device,
+                    audio_hint: false,
                 });
             }
         }
@@ -404,7 +715,7 @@ fn bluetooth_container(address: &str) -> Option<String> {
             continue;
         };
         let id = id.to_ascii_uppercase();
-        if !id.starts_with("BTHENUM\\") && !id.starts_with("BTHLE\\") {
+        if !is_bluetooth_instance_id(&id) {
             continue;
         }
         let Some(candidate) =
@@ -642,7 +953,91 @@ pub(crate) fn same_physical_device(first: &Target, second: &Target) -> bool {
         .is_ok_and(|interface| standard_hid_matches_address(interface, &address))
 }
 
-fn cached_batteries() -> Result<HashMap<String, u8>, String> {
+fn property_connected(set: Handle, device: &SpDevInfoData) -> Option<bool> {
+    let (kind, bytes) = property(set, device, &AEP_IS_CONNECTED)?;
+    if kind != DEVPROP_TYPE_BOOLEAN || bytes.len() != 1 {
+        return None;
+    }
+    Some(bytes[0] != 0)
+}
+
+fn property_class_of_device(set: Handle, device: &SpDevInfoData) -> Option<u32> {
+    let (kind, bytes) = property(set, device, &CLASS_OF_DEVICE)?;
+    if kind != DEVPROP_TYPE_UINT32 || bytes.len() != 4 {
+        return None;
+    }
+    let value = u32::from_ne_bytes(bytes.try_into().ok()?);
+    (value != 0).then_some(value)
+}
+
+fn registry_string(set: Handle, device: &SpDevInfoData, prop: u32) -> Option<String> {
+    let mut required = 0u32;
+    unsafe {
+        let _ = SetupDiGetDeviceRegistryPropertyW(
+            set,
+            device,
+            prop,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            0,
+            &mut required,
+        );
+    }
+    if crate::win32::last_error() != ERROR_INSUFFICIENT_BUFFER
+        || required < 2
+        || !required.is_multiple_of(2)
+    {
+        return None;
+    }
+    let mut bytes = vec![0u8; required as usize];
+    let ok = unsafe {
+        SetupDiGetDeviceRegistryPropertyW(
+            set,
+            device,
+            prop,
+            core::ptr::null_mut(),
+            bytes.as_mut_ptr(),
+            required,
+            &mut required,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    bytes.truncate(required as usize);
+    let mut wide: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+        .collect();
+    while wide.last() == Some(&0) {
+        wide.pop();
+    }
+    let text = String::from_utf16_lossy(&wide).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+fn devnode_name(set: Handle, device: &SpDevInfoData) -> Option<String> {
+    registry_string(set, device, SPDRP_FRIENDLYNAME)
+        .or_else(|| registry_string(set, device, SPDRP_DEVICEDESC))
+}
+
+#[derive(Default)]
+struct PnpGroup {
+    batteries: BTreeSet<u8>,
+    pnp_connected: Option<bool>,
+    class_of_device: u32,
+    is_ble: bool,
+    is_ble_root: bool,
+    is_classic_root: bool,
+    has_audio_service: bool,
+    is_handsfree: bool,
+    root_name: Option<String>,
+    battery_name: Option<String>,
+}
+
+fn scan_pnp_groups() -> Result<HashMap<String, PnpGroup>, String> {
     let set = unsafe {
         crate::win32::SetupDiGetClassDevsW(
             core::ptr::null(),
@@ -658,7 +1053,7 @@ fn cached_batteries() -> Result<HashMap<String, u8>, String> {
         ));
     }
     let set = DeviceSet(set);
-    let mut batteries: HashMap<String, BTreeSet<u8>> = HashMap::new();
+    let mut groups: HashMap<String, PnpGroup> = HashMap::new();
     for index in 0..u32::MAX {
         let mut device: SpDevInfoData = unsafe { core::mem::zeroed() };
         device.cb_size = core::mem::size_of::<SpDevInfoData>() as u32;
@@ -673,21 +1068,78 @@ fn cached_batteries() -> Result<HashMap<String, u8>, String> {
             continue;
         };
         let id = id.to_ascii_uppercase();
-        if !id.starts_with("BTHENUM\\") && !id.starts_with("BTHLE\\") {
+        if !is_bluetooth_instance_id(&id) {
             continue;
         }
         let Some(address) = property_address(set.0, &device).or_else(|| address_from_id(&id))
         else {
             continue;
         };
+        let group = groups.entry(address).or_default();
+        let is_ble_root = id.starts_with("BTHLE\\DEV_");
+        let is_classic_root = id.starts_with("BTHENUM\\DEV_");
+        if id.starts_with("BTHLE") {
+            group.is_ble = true;
+        }
+        group.is_ble_root |= is_ble_root;
+        group.is_classic_root |= is_classic_root;
+        if id.contains("0000110B-")
+            || id.contains("0000111E-")
+            || id.contains("00001108-")
+            || id.contains("00001131-")
+        {
+            group.has_audio_service = true;
+        }
+        if let Some(connected) = property_connected(set.0, &device) {
+            if connected || group.pnp_connected.is_none() {
+                group.pnp_connected = Some(connected);
+            }
+        }
+        if group.class_of_device == 0 {
+            if let Some(cod) = property_class_of_device(set.0, &device) {
+                group.class_of_device = cod;
+            }
+        }
+        if (is_ble_root || is_classic_root) && group.root_name.is_none() {
+            if let Some(raw) = devnode_name(set.0, &device) {
+                let cleaned = clean_device_name(&raw);
+                if !cleaned.is_empty() {
+                    group.root_name = Some(cleaned);
+                }
+            }
+        }
         if let Some(level) = property_battery(set.0, &device) {
-            batteries.entry(address).or_default().insert(level);
+            group.batteries.insert(level);
+            if let Some(raw) = devnode_name(set.0, &device) {
+                let lower = raw.to_ascii_lowercase();
+                if lower.contains("hands-free")
+                    || lower.contains("handsfree")
+                    || raw.contains("免提")
+                {
+                    group.is_handsfree = true;
+                }
+                if group.battery_name.is_none() {
+                    let cleaned = clean_device_name(&raw);
+                    if !cleaned.is_empty() {
+                        group.battery_name = Some(cleaned);
+                    }
+                }
+            }
         }
     }
-    Ok(unambiguous_batteries(batteries))
+    Ok(groups)
 }
 
+#[cfg(test)]
 fn family_of(name: &str, class_of_device: u32) -> crate::device::DeviceFamily {
+    family_of_with_audio(name, class_of_device, false)
+}
+
+fn family_of_with_audio(
+    name: &str,
+    class_of_device: u32,
+    audio_hint: bool,
+) -> crate::device::DeviceFamily {
     use crate::device::DeviceFamily;
     let major = ((class_of_device >> 8) & 0x1f) as u8;
     let minor = ((class_of_device >> 2) & 0x3f) as u8;
@@ -696,7 +1148,36 @@ fn family_of(name: &str, class_of_device: u32) -> crate::device::DeviceFamily {
         5 if minor & 0x10 != 0 => DeviceFamily::Keyboard,
         5 if minor & 0x20 != 0 => DeviceFamily::Mouse,
         5 if minor == 0x01 || minor == 0x02 => DeviceFamily::Gamepad,
-        _ => crate::device::family_of(name),
+        _ => {
+            let lower = name.to_ascii_lowercase();
+            if [
+                "airpods", "earbud", "buds", "tws", "freebuds", "enco", "wf-1000", "wh-1000",
+                "ikf", "speaker", "soundlink", "音箱", "音响",
+            ]
+            .iter()
+            .any(|kw| lower.contains(kw))
+            {
+                return DeviceFamily::Headset;
+            }
+            if ["keychron", "mx keys", "k380", "k780", "nuphy", "kzzi", "hhkb"]
+                .iter()
+                .any(|kw| lower.contains(kw))
+            {
+                return DeviceFamily::Keyboard;
+            }
+            if ["mx master", "mx anywhere", "mx vertical", "orochi"]
+                .iter()
+                .any(|kw| lower.contains(kw))
+            {
+                return DeviceFamily::Mouse;
+            }
+            let guessed = crate::device::family_of(name);
+            if audio_hint && guessed == DeviceFamily::Unknown {
+                DeviceFamily::Headset
+            } else {
+                guessed
+            }
+        }
     }
 }
 
@@ -714,14 +1195,92 @@ fn target(candidate: &Candidate) -> Target {
         feature_len: 0,
     };
     let mut target = Target::new(BackendId::Bluetooth, &interface, 0);
-    target.family = family_of(&candidate.name, candidate.class_of_device);
+    target.family = family_of_with_audio(
+        &candidate.name,
+        candidate.class_of_device,
+        candidate.audio_hint,
+    );
     target.verified_identity = true;
     target
 }
 
+fn query_ble_live_status(address: &str, group: &PnpGroup) -> Option<bool> {
+    let mac = parse_address_u64(address)?;
+    if group.is_ble_root || (group.is_ble && !group.is_classic_root) {
+        let mut conn = winrt_connection_status(mac, true);
+        if conn.is_none() && group.is_classic_root {
+            conn = winrt_connection_status(mac, false);
+        }
+        if conn == Some(false)
+            && group.is_classic_root
+            && winrt_connection_status(mac, false) == Some(true)
+        {
+            conn = Some(true);
+        }
+        conn
+    } else {
+        let mut conn = winrt_connection_status(mac, false);
+        if conn.is_none() && group.is_ble {
+            conn = winrt_connection_status(mac, true);
+        }
+        conn
+    }
+}
+
 pub fn poll() -> Result<Poll, String> {
-    let connected = connected_devices()?;
-    let batteries = cached_batteries()?;
+    let classic_result = connected_devices();
+    let pnp_result = scan_pnp_groups();
+    let (mut connected, pnp_groups) = match (classic_result, pnp_result) {
+        (Ok(classic), Ok(pnp)) => (classic, pnp),
+        (Err(_), Ok(pnp)) => (Vec::new(), pnp),
+        (Ok(_), Err(error)) | (Err(error), Err(_)) => return Err(error),
+    };
+
+    let batteries = unambiguous_batteries(
+        pnp_groups
+            .iter()
+            .filter(|(_, group)| !group.batteries.is_empty())
+            .map(|(address, group)| (address.clone(), group.batteries.clone()))
+            .collect(),
+    );
+
+    // 补充经典蓝牙设备缺失的 CoD 与音频服务标记。
+    for device in &mut connected {
+        if let Some(group) = pnp_groups.get(&device.address) {
+            if device.class_of_device == 0 && group.class_of_device != 0 {
+                device.class_of_device = group.class_of_device;
+            }
+            if group.is_handsfree || group.has_audio_service {
+                device.audio_hint = true;
+            }
+        }
+    }
+
+    // 合并纯 BLE / GATT 在线设备（仅保留通过 WinRT 或 DEVPKEY_Aep_IsConnected 证实在线的节点）。
+    let mut known: BTreeSet<String> = connected.iter().map(|d| d.address.clone()).collect();
+    for (address, group) in &pnp_groups {
+        if known.contains(address) || !batteries.contains_key(address) {
+            continue;
+        }
+        let winrt_conn = query_ble_live_status(address, group);
+        if !is_live_ble_connected(winrt_conn, None, group.pnp_connected) {
+            continue;
+        }
+        let name = group
+            .root_name
+            .clone()
+            .or_else(|| group.battery_name.clone())
+            .unwrap_or_else(|| "Bluetooth Device".into());
+        known.insert(address.clone());
+        connected.push(Candidate {
+            address: address.clone(),
+            name,
+            class_of_device: group.class_of_device,
+            audio_hint: group.is_handsfree || group.has_audio_service,
+        });
+    }
+    connected.sort_by(|a, b| a.address.cmp(&b.address));
+
     let now = Instant::now();
     let connected_addresses: BTreeSet<String> =
         connected.iter().map(|device| device.address.clone()).collect();
@@ -785,6 +1344,7 @@ mod tests {
             address: ["AA", "BB", "01", "02", "03", "04"].concat(),
             name: "Example Headphones".into(),
             class_of_device: 0,
+            audio_hint: false,
         };
         let first = target(&candidate);
         let second = target(&candidate);
@@ -884,6 +1444,7 @@ mod tests {
             address: address.clone(),
             name: "Example Headphones".into(),
             class_of_device: 0,
+            audio_hint: false,
         });
         let standard_interface = HidInterface {
             path: format!("\\\\?\\HID#BTHENUM#7&{address}&0&0000#{{hid}}"),
@@ -932,6 +1493,52 @@ mod tests {
         );
         assert_eq!(
             family_of("Example Headphones", 0),
+            crate::device::DeviceFamily::Headset
+        );
+    }
+
+    #[test]
+    fn ble_and_hfp_instance_ids_extract_mac_and_reject_sig_base_uuid() {
+        assert_eq!(
+            address_from_id("BTHLEDEVICE\\{0000180F-0000-1000-8000-00805F9B34FB}_DEV_VID&02046D_PID&B034_REV&0009_E1F2A3B4C5D6\\8&1234"),
+            Some("E1F2A3B4C5D6".into())
+        );
+        assert_eq!(
+            address_from_id("BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&1A2B3C&0&A1B2C3D4E5F6_C00000000"),
+            Some("A1B2C3D4E5F6".into())
+        );
+        assert_eq!(
+            address_from_id("BTHLEDEVICE\\{0000180F-0000-1000-8000-00805F9B34FB}\\8&1234"),
+            None
+        );
+        assert_eq!(normalize_address("000000000000"), None);
+        assert_eq!(normalize_address("00805F9B34FB"), None);
+    }
+
+    #[test]
+    fn ble_live_connection_gate_filters_disconnected_cached_nodes() {
+        assert!(is_live_ble_connected(Some(true), None, Some(false)));
+        assert!(!is_live_ble_connected(Some(false), None, Some(true)));
+        assert!(is_live_ble_connected(Some(false), Some(true), None));
+        assert!(is_live_ble_connected(None, None, Some(true)));
+        assert!(!is_live_ble_connected(None, None, Some(false)));
+        assert!(!is_live_ble_connected(None, None, None));
+    }
+
+    #[test]
+    fn bluetooth_name_cleanup_and_audio_hints_work_for_ble_devices() {
+        assert_eq!(clean_device_name("AirPods Pro Hands-Free AG Audio"), "AirPods Pro");
+        assert_eq!(clean_device_name("WH-1000XM5 免提音频"), "WH-1000XM5");
+        assert_eq!(
+            family_of_with_audio("OPPO Enco Free3", 0, false),
+            crate::device::DeviceFamily::Headset
+        );
+        assert_eq!(
+            family_of_with_audio("Keychron K3 Pro", 0, false),
+            crate::device::DeviceFamily::Keyboard
+        );
+        assert_eq!(
+            family_of_with_audio("Unknown Device", 0, true),
             crate::device::DeviceFamily::Headset
         );
     }

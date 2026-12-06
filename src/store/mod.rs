@@ -14,6 +14,8 @@ pub const PRODUCT_URL: &str = "ms-windows-store://pdp/?ProductId=9NRC8HCD4BZ7";
 pub const REVIEW_URL: &str = "ms-windows-store://review/?ProductId=9NRC8HCD4BZ7";
 pub const UPDATES_URL: &str = "ms-windows-store://downloadsandupdates";
 pub const RESTART_ARG: &str = "--updated";
+/// Windows `RegisterApplicationRestart` 要求进程至少运行满 60 秒才允许系统在更新后自动重启。
+const RESTART_MIN_UPTIME: Duration = Duration::from_secs(60);
 
 struct Inner {
     state: State,
@@ -101,7 +103,11 @@ impl Controller {
     }
 
     pub fn view(&self) -> View {
-        self.inner.borrow().state.view(local_day())
+        let mut view = self.inner.borrow().state.view(local_day());
+        if matches!(view.phase, Phase::AwaitingPreparation | Phase::Preparing) {
+            view.restart_wait_secs = self.restart_wait_secs();
+        }
+        view
     }
 
     fn save(&self) {
@@ -163,6 +169,31 @@ impl Controller {
         self.start_check(CheckKind::BeforeUpdate);
     }
 
+    /// 当应用运行时长尚未满 60 秒时，先仅下载更新包，边下载边自然消耗重启等待窗口。
+    fn start_download(&self) {
+        let updates = {
+            let mut inner = self.inner.borrow_mut();
+            inner.state.phase = Phase::Downloading;
+            inner.state.failure = None;
+            inner.state.progress = Some(InstallProgress {
+                stage: InstallStage::Pending,
+                percent: 0,
+            });
+            inner.updates.clone()
+        };
+        match self.with_api(|api| api.download(&updates)) {
+            Ok(pending) => self.inner.borrow_mut().pending = Some(pending),
+            Err(error) => {
+                crate::diagnostics::event("store_update_failed", &error.diagnostic());
+                let mut inner = self.inner.borrow_mut();
+                inner.state.phase = Phase::UpdateFailed;
+                inner.state.failure = Some(error);
+                inner.state.progress = None;
+                inner.state.downloaded = false;
+            }
+        }
+    }
+
     fn start_transfer(&self) {
         let updates = {
             let mut inner = self.inner.borrow_mut();
@@ -182,6 +213,7 @@ impl Controller {
                 inner.state.phase = Phase::UpdateFailed;
                 inner.state.failure = Some(error);
                 inner.state.progress = None;
+                inner.state.downloaded = false;
                 drop(inner);
                 api::unregister_restart();
             }
@@ -214,14 +246,25 @@ impl Controller {
         self.start_transfer();
     }
 
+    pub fn restart_wait_secs(&self) -> Option<u8> {
+        let elapsed = self.created_at.elapsed();
+        if elapsed >= RESTART_MIN_UPTIME {
+            return None;
+        }
+        let remaining = RESTART_MIN_UPTIME - elapsed;
+        let secs = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+        Some(secs.clamp(1, 60) as u8)
+    }
+
     pub fn restart_ready(&self) -> bool {
-        self.created_at.elapsed() >= Duration::from_secs(60)
+        self.restart_wait_secs().is_none()
     }
 
     pub fn preparation_failed(&self) {
         let mut inner = self.inner.borrow_mut();
         inner.state.phase = Phase::UpdateFailed;
         inner.state.progress = None;
+        inner.state.downloaded = false;
     }
 
     pub fn preparation_canceled(&self) {
@@ -229,6 +272,7 @@ impl Controller {
         let mut inner = self.inner.borrow_mut();
         inner.state.phase = Phase::Canceled;
         inner.state.progress = None;
+        inner.state.downloaded = false;
     }
 
     pub fn restart(&self) {
@@ -284,6 +328,7 @@ impl Controller {
         inner.state.retry_at = None;
         inner.state.failure = None;
         inner.state.progress = None;
+        inner.state.downloaded = false;
     }
 
     pub fn tick(&self) -> bool {
@@ -306,17 +351,30 @@ impl Controller {
                     inner.pending = Some(pending);
                 }
                 Ok(Some(Completion::Checked(updates))) => {
-                    let mut inner = self.inner.borrow_mut();
-                    inner.state.checked(!updates.is_empty(), local_day());
-                    inner.updates = updates;
-                    drop(inner);
+                    let start_download = {
+                        let mut inner = self.inner.borrow_mut();
+                        inner.state.checked(!updates.is_empty(), local_day());
+                        inner.updates = updates;
+                        inner.state.phase == Phase::AwaitingPreparation && !self.restart_ready()
+                    };
                     self.save();
+                    if start_download {
+                        self.start_download();
+                    }
+                }
+                Ok(Some(Completion::Downloaded)) => {
+                    let mut inner = self.inner.borrow_mut();
+                    inner.state.phase = Phase::AwaitingPreparation;
+                    inner.state.downloaded = true;
+                    inner.state.failure = None;
+                    inner.state.progress = None;
                 }
                 Ok(Some(Completion::Installed)) => {
                     crate::diagnostics::event("store_update_installed", "Store operation completed");
                     let mut inner = self.inner.borrow_mut();
                     inner.state.phase = Phase::Installed;
                     inner.state.record.available = false;
+                    inner.state.downloaded = false;
                     inner.state.progress = Some(InstallProgress {
                         stage: InstallStage::Deploying,
                         percent: 100,
@@ -333,6 +391,7 @@ impl Controller {
                     inner.state.retry_at = None;
                     inner.state.failure = None;
                     inner.state.progress = None;
+                    inner.state.downloaded = false;
                     drop(inner);
                     if installing {
                         api::unregister_restart();
@@ -342,6 +401,7 @@ impl Controller {
                     crate::diagnostics::event("store_update_failed", &error.diagnostic());
                     let mut inner = self.inner.borrow_mut();
                     let installing = inner.state.phase == Phase::Installing;
+                    inner.state.downloaded = false;
                     if inner.state.phase == Phase::Checking {
                         inner.state.check_failed(error, Instant::now());
                     } else {
@@ -415,10 +475,24 @@ mod tests {
         let mut controller = Controller::for_test_phase(Phase::Preparing);
         controller.created_at = Instant::now();
         assert!(!controller.restart_ready());
+        assert!(controller.restart_wait_secs().is_some_and(|secs| (1..=60).contains(&secs)));
+        assert_eq!(controller.view().restart_wait_secs, controller.restart_wait_secs());
         controller.install();
         assert_eq!(controller.view().phase, Phase::Preparing);
         assert!(controller.inner.borrow().pending.is_none());
         controller.created_at -= Duration::from_secs(60);
         assert!(controller.restart_ready());
+        assert_eq!(controller.restart_wait_secs(), None);
+        assert_eq!(controller.view().restart_wait_secs, None);
+    }
+
+    #[test]
+    fn download_phase_is_not_installing_and_can_be_canceled() {
+        let controller = Controller::for_test_phase(Phase::Downloading);
+        assert!(!controller.installing());
+        assert!(controller.view().phase.busy());
+        controller.cancel();
+        assert_eq!(controller.view().phase, Phase::Canceled);
+        assert!(!controller.view().downloaded);
     }
 }

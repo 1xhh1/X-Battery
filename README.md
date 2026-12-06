@@ -21,6 +21,9 @@
   <a href="#系统要求">
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1E293B?style=for-the-badge" alt="Windows 10 / 11 x64" />
   </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL--3.0-3B82F6?style=for-the-badge" alt="GPL-3.0" />
+  </a>
 </p>
 
 <p>
@@ -115,11 +118,11 @@
 | 品类 | 已接入的品牌与协议 |
 | :--- | :--- |
 | **鼠标** | Logitech 罗技、Razer 雷蛇、Rapoo 雷柏、ASUS / ROG、VGN、VXE、ATK、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、Dareu 达尔优、EWEADN 前行者、DELUX 多彩、灵豹、HECATE、Lamzu、WLMouse、Pulsar、英菲克 Inphic |
-| **键盘** | Logitech HID++、VGN / VXE、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、ASUS / ROG、EWEADN 前行者、Veekos、CHERRY、Lofree 洛斐、GANSS 高斯、LANGTU 狼途 |
+| **键盘** | Logitech HID++、VGN / VXE、MCHOSE 迈从、AULA 狼蛛、AJAZZ 黑爵、ASUS / ROG、EWEADN 前行者、Veekos、CHERRY、Lofree 洛斐、GANSS 高斯、LANGTU 狼途，以及支持电池扩展的 VIA / QMK 通用无线键盘 |
 | **耳机** | Logitech 罗技、Razer 雷蛇、HyperX、SteelSeries Arctis、Sony INZONE、AKG、EDIFIER 漫步者、MOONDROP 水月雨、ATK、MCHOSE 迈从、AULA 狼蛛、XIBERIA 西伯利亚、FIFINE |
 | **手柄** | Sony DualSense / DualSense Edge、8BitDo 八位堂、Flydigi 飞智、GameSir 盖世小鸡、MOJHON 墨将、ASUS / ROG，以及支持 Windows XInput 电池上报的手柄 |
 | **标准 HID** | HID 描述符包含标准 Battery Strength 电量能力的设备（仅电量，不提供通用 DPI） |
-| **通用蓝牙** | Windows 系统设置已显示电量的经典蓝牙 / 双模设备（读取系统 PnP 缓存，不主动发包） |
+| **通用蓝牙** | Windows 系统设置已显示电量的经典蓝牙、双模及纯 BLE / GATT 设备（实时校验连接态并读取系统属性，不主动发包） |
 
 > **详细资料**：[多品牌兼容性说明](docs/COMPATIBILITY.md) · [协议研究笔记](docs/PROTOCOLS.md) · [雷柏 nRF54L 型号表](docs/RAPOO_MODELS.md) · [ASUS / ROG 型号目录](docs/ROG_MODELS.md)
 
@@ -230,4 +233,5 @@ powershell -File tools/build-release.ps1
 
 ## 许可
 
-仓库暂未附带 `LICENSE` 文件；补充之前版权归作者所有。如需用于其他项目，请先开 [Issue](https://github.com/youmikk/X-Battery/issues) 说明。
+- **源代码**：本项目源代码基于 [GNU General Public License v3.0 (GPL-3.0-only)](LICENSE) 协议开源。任何基于本项目的修改或再分发均须遵守 GPL-3.0 协议并公开对应源代码。
+- **品牌资产**：`X-Battery` 名称及 `assets/` 目录下的应用图标、品牌视觉资产保留作者所有权利；二次分发或衍生作品请替换为独立的名称与图标。

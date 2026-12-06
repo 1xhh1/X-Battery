@@ -259,6 +259,7 @@ impl Popup {
             .build(&mut window)
             .map_err(|e| e.to_string())?;
         let hwnd = window.handle.hwnd().unwrap() as Handle;
+        crate::win32::disable_window_ime(hwnd);
         crate::dwm::set_round_corners(hwnd);
         let fonts = Fonts::from_candidates(&["Microsoft YaHei UI", "Segoe UI", "Arial"])
             .ok_or_else(|| crate::tr!("字体初始化失败").to_string())?;

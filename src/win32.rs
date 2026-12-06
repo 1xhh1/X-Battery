@@ -216,6 +216,34 @@ extern "system" {
     pub fn SetProcessWorkingSetSize(process: Handle, min: usize, max: usize) -> i32;
 }
 
+/// 对无文本输入功能的子窗口（任务栏电量条、托盘快捷面板）解除输入法关联，
+/// 避免不必要的 IME 关联与第三方输入法注入；不影响主窗口、改名弹窗和反馈表单。
+pub fn disable_window_ime(hwnd: Handle) {
+    if hwnd.is_null() {
+        return;
+    }
+    type ImmAssociateContextFn = unsafe extern "system" fn(Handle, Handle) -> Handle;
+    static IMM_ASSOCIATE: std::sync::OnceLock<Option<ImmAssociateContextFn>> =
+        std::sync::OnceLock::new();
+    let func = *IMM_ASSOCIATE.get_or_init(|| unsafe {
+        let module = LoadLibraryW(to_wide("imm32.dll").as_ptr());
+        if module.is_null() {
+            return None;
+        }
+        let proc = GetProcAddress(module, c"ImmAssociateContext".as_ptr().cast());
+        if proc.is_null() {
+            FreeLibrary(module);
+            return None;
+        }
+        Some(core::mem::transmute::<*mut c_void, ImmAssociateContextFn>(proc))
+    });
+    if let Some(associate) = func {
+        unsafe {
+            let _ = associate(hwnd, core::ptr::null_mut());
+        }
+    }
+}
+
 pub fn trim_working_set() {
     unsafe {
         SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);

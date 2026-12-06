@@ -18,10 +18,18 @@ fn title(view: &View) -> &'static str {
             "No updates available in Microsoft Store",
         ),
         Phase::CheckFailed => text("暂时无法检查更新", "Unable to check for updates"),
-        Phase::AwaitingPreparation | Phase::Preparing => text("正在准备更新…", "Preparing update…"),
+        Phase::Downloading => text("正在下载更新…", "Downloading update…"),
+        Phase::AwaitingPreparation | Phase::Preparing => {
+            if view.downloaded {
+                text("更新已下载，准备安装…", "Update downloaded; preparing to install…")
+            } else {
+                text("正在准备更新…", "Preparing update…")
+            }
+        }
         Phase::Installing => match view.progress.map(|p| p.stage) {
             Some(InstallStage::Downloading) => text("正在下载更新…", "Downloading update…"),
             Some(InstallStage::Deploying) => text("正在安装更新…", "Installing update…"),
+            _ if view.downloaded => text("正在安装更新…", "Installing update…"),
             _ => text(
                 "正在下载并安装更新…",
                 "Downloading and installing update…",
@@ -36,8 +44,31 @@ fn title(view: &View) -> &'static str {
 
 fn progress_bar(view: &View) -> Option<(f32, String)> {
     match view.phase {
+        Phase::Downloading => match view.progress {
+            Some(InstallProgress {
+                stage: InstallStage::Downloading,
+                percent,
+            }) => Some(((f32::from(percent) / 100.0).clamp(0.03, 1.0), format!("{percent}%"))),
+            Some(InstallProgress {
+                stage: InstallStage::Deploying,
+                ..
+            }) => Some((1.0, "100%".into())),
+            _ => Some((0.06, text("等待下载", "Queued").into())),
+        },
         Phase::AwaitingPreparation | Phase::Preparing => {
-            Some((0.12, text("准备中", "Preparing").into()))
+            if view.downloaded {
+                let label = match view.restart_wait_secs {
+                    Some(secs) => format!("{secs}s"),
+                    None => text("准备安装", "Ready").into(),
+                };
+                Some((1.0, label))
+            } else {
+                let label = match view.restart_wait_secs {
+                    Some(secs) => format!("{secs}s"),
+                    None => text("准备中", "Preparing").into(),
+                };
+                Some((0.12, label))
+            }
         }
         Phase::Installing => match view.progress {
             Some(InstallProgress {
@@ -48,6 +79,7 @@ fn progress_bar(view: &View) -> Option<(f32, String)> {
                 stage: InstallStage::Deploying,
                 ..
             }) => Some((1.0, text("安装中", "Installing").into())),
+            _ if view.downloaded => Some((1.0, text("安装中", "Installing").into())),
             _ => Some((0.06, text("等待下载", "Queued").into())),
         },
         Phase::Installed | Phase::Restarting => Some((1.0, "100%".into())),
@@ -56,20 +88,44 @@ fn progress_bar(view: &View) -> Option<(f32, String)> {
 }
 
 fn description(view: &View) -> String {
-    let message = match view.phase {
-        Phase::Unsupported => "",
-        Phase::Idle => text("点击「检查更新」查看最新版本。", "Select Check for updates to check the latest version."),
-        Phase::Checking | Phase::Current => "",
-        Phase::Available => text("更新完成后自动重启。", "Restarts automatically after updating."),
-        Phase::CheckFailed | Phase::UpdateFailed | Phase::RestartFailed => text("请稍后重试。", "Try again later."),
-        Phase::AwaitingPreparation | Phase::Preparing => text("正在保存设置并准备安全更新。", "Saving settings and preparing to update."),
-        Phase::Installing => match view.progress.map(|p| p.stage) {
-            Some(InstallStage::Downloading) => text("下载完成后将自动安装并重启。", "Installs and restarts automatically when download finishes."),
-            Some(InstallStage::Deploying) => text("下载已完成，正在部署并准备重启。", "Download complete; deploying and preparing to restart."),
-            _ => text("正在等待微软商店开始下载…", "Waiting for Microsoft Store download…"),
+    let message: String = match view.phase {
+        Phase::Unsupported => String::new(),
+        Phase::Idle => text("点击「检查更新」查看最新版本。", "Select Check for updates to check the latest version.").into(),
+        Phase::Checking | Phase::Current => String::new(),
+        Phase::Available => text("更新完成后自动重启。", "Restarts automatically after updating.").into(),
+        Phase::CheckFailed | Phase::UpdateFailed | Phase::RestartFailed => text("请稍后重试。", "Try again later.").into(),
+        Phase::Downloading => match view.progress.map(|p| p.stage) {
+            Some(InstallStage::Downloading | InstallStage::Deploying) => {
+                text("下载完成后将自动安装并重启。", "Installs and restarts automatically when download finishes.").into()
+            }
+            _ => text("正在等待微软商店开始下载…", "Waiting for Microsoft Store download…").into(),
         },
-        Phase::Installed | Phase::Restarting => text("更新已安装完成，正在重启应用。", "Update installed; restarting app."),
-        Phase::Canceled => "",
+        Phase::AwaitingPreparation | Phase::Preparing => match (view.downloaded, view.restart_wait_secs) {
+            (true, Some(secs)) => {
+                if crate::i18n::english() {
+                    format!("Update downloaded. Waiting for auto-restart readiness (~{secs}s)…")
+                } else {
+                    format!("更新包已下载，等待系统自动重启就绪（约 {secs} 秒）…")
+                }
+            }
+            (false, Some(secs)) => {
+                if crate::i18n::english() {
+                    format!("Waiting for auto-restart readiness (~{secs}s)…")
+                } else {
+                    format!("正在等待系统自动重启就绪（约 {secs} 秒）…")
+                }
+            }
+            (true, None) => text("正在保存设置并开始安装更新。", "Saving settings and starting installation.").into(),
+            (false, None) => text("正在保存设置并准备安全更新。", "Saving settings and preparing to update.").into(),
+        },
+        Phase::Installing => match view.progress.map(|p| p.stage) {
+            Some(InstallStage::Downloading) => text("下载完成后将自动安装并重启。", "Installs and restarts automatically when download finishes.").into(),
+            Some(InstallStage::Deploying) => text("下载已完成，正在部署并准备重启。", "Download complete; deploying and preparing to restart.").into(),
+            _ if view.downloaded => text("下载已完成，正在部署并准备重启。", "Download complete; deploying and preparing to restart.").into(),
+            _ => text("正在等待微软商店开始下载…", "Waiting for Microsoft Store download…").into(),
+        },
+        Phase::Installed | Phase::Restarting => text("更新已安装完成，正在重启应用。", "Update installed; restarting app.").into(),
+        Phase::Canceled => String::new(),
     };
     let detail = match view.failure {
         Some(Failure::Windows(code)) => format!(" (0x{:08X})", code as u32),
@@ -109,14 +165,14 @@ fn actions(view: &View, home: bool) -> Vec<(&'static str, Act, bool)> {
                 true,
             ));
         }
-        Phase::Checking | Phase::AwaitingPreparation | Phase::Preparing => {
+        Phase::Checking | Phase::Downloading | Phase::AwaitingPreparation | Phase::Preparing => {
             actions.push((text("取消", "Cancel"), Act::CancelUpdate, false));
         }
         _ => {}
     }
     if !matches!(
         view.phase,
-        Phase::Preparing | Phase::Installing | Phase::Installed | Phase::Restarting
+        Phase::Downloading | Phase::Preparing | Phase::Installing | Phase::Installed | Phase::Restarting
     ) {
         actions.push((
             text("商店更新说明", "Store release information"),
@@ -297,6 +353,8 @@ mod tests {
             failure: None,
             last_checked_day: None,
             progress: None,
+            downloaded: false,
+            restart_wait_secs: None,
         }
     }
 
@@ -306,7 +364,13 @@ mod tests {
         assert!(offered
             .iter()
             .any(|(_, action, _)| *action == Act::UpdateNow));
-        for phase in [Phase::AwaitingPreparation, Phase::Preparing, Phase::Installing, Phase::Installed] {
+        for phase in [
+            Phase::Downloading,
+            Phase::AwaitingPreparation,
+            Phase::Preparing,
+            Phase::Installing,
+            Phase::Installed,
+        ] {
             assert!(!actions(&view(phase, true), true).iter()
                 .any(|(_, action, _)| matches!(action, Act::UpdateNow | Act::DismissUpdate)));
         }
@@ -336,6 +400,9 @@ mod tests {
     #[test]
     fn official_install_cannot_be_interrupted_by_an_in_app_cancel() {
         assert!(actions(&view(Phase::Installing, true), false).is_empty());
+        assert!(actions(&view(Phase::Downloading, true), false)
+            .iter()
+            .any(|(_, action, _)| *action == Act::CancelUpdate));
         assert!(actions(&view(Phase::Preparing, true), false)
             .iter()
             .any(|(_, action, _)| *action == Act::CancelUpdate));
@@ -379,5 +446,30 @@ mod tests {
         let (deploy_ratio, _) = progress_bar(&downloading).unwrap();
         assert_eq!(deploy_ratio, 1.0);
         assert_eq!(progress_bar(&view(Phase::Installed, false)).unwrap().1, "100%");
+
+        let mut pre_download = view(Phase::Downloading, true);
+        pre_download.progress = Some(InstallProgress {
+            stage: InstallStage::Downloading,
+            percent: 65,
+        });
+        let (dl_ratio, dl_label) = progress_bar(&pre_download).unwrap();
+        assert!((dl_ratio - 0.65).abs() < 0.001);
+        assert_eq!(dl_label, "65%");
+
+        let mut waiting_restart = view(Phase::Preparing, true);
+        waiting_restart.downloaded = true;
+        waiting_restart.restart_wait_secs = Some(28);
+        let (wait_ratio, wait_label) = progress_bar(&waiting_restart).unwrap();
+        assert_eq!(wait_ratio, 1.0);
+        assert_eq!(wait_label, "28s");
+        assert!(description(&waiting_restart).contains("28"));
+
+        let mut deploy_after_download = view(Phase::Installing, true);
+        deploy_after_download.downloaded = true;
+        deploy_after_download.progress = Some(InstallProgress {
+            stage: InstallStage::Pending,
+            percent: 0,
+        });
+        assert_eq!(progress_bar(&deploy_after_download).unwrap().0, 1.0);
     }
 }

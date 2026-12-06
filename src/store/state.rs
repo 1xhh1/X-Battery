@@ -11,6 +11,7 @@ pub enum Phase {
     Available,
     Current,
     CheckFailed,
+    Downloading,
     AwaitingPreparation,
     Preparing,
     Installing,
@@ -26,6 +27,7 @@ impl Phase {
         matches!(
             self,
             Self::Checking
+                | Self::Downloading
                 | Self::AwaitingPreparation
                 | Self::Preparing
                 | Self::Installing
@@ -76,6 +78,8 @@ pub struct View {
     pub failure: Option<Failure>,
     pub last_checked_day: Option<u32>,
     pub progress: Option<InstallProgress>,
+    pub downloaded: bool,
+    pub restart_wait_secs: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -116,6 +120,7 @@ pub struct State {
     pub phase: Phase,
     pub failure: Option<Failure>,
     pub progress: Option<InstallProgress>,
+    pub downloaded: bool,
     pub check_kind: CheckKind,
     pub retry_at: Option<Instant>,
     automatic_attempts: u8,
@@ -135,6 +140,7 @@ impl State {
             phase,
             failure: None,
             progress: None,
+            downloaded: false,
             check_kind: CheckKind::Automatic,
             retry_at: None,
             automatic_attempts: 0,
@@ -160,6 +166,7 @@ impl State {
         self.phase = Phase::Checking;
         self.failure = None;
         self.progress = None;
+        self.downloaded = false;
         true
     }
 
@@ -169,6 +176,7 @@ impl State {
         self.retry_at = None;
         self.failure = None;
         self.progress = None;
+        self.downloaded = false;
         self.phase = if !available {
             Phase::Current
         } else if self.check_kind == CheckKind::BeforeUpdate {
@@ -230,6 +238,8 @@ impl State {
             failure: self.failure,
             last_checked_day: self.record.last_checked_day,
             progress: self.progress,
+            downloaded: self.downloaded,
+            restart_wait_secs: None,
         }
     }
 }
@@ -396,6 +406,7 @@ mod tests {
     #[test]
     fn transfer_and_install_phases_are_busy() {
         for phase in [
+            Phase::Downloading,
             Phase::Preparing,
             Phase::Installing,
             Phase::Installed,
@@ -441,7 +452,7 @@ mod tests {
         assert!(state.begin_check(CheckKind::Manual, 20261126));
         state.checked(true, 20261126);
         assert!(state.take_prompt(true, 20261126));
-        for phase in [Phase::Checking, Phase::AwaitingPreparation, Phase::Preparing,
+        for phase in [Phase::Checking, Phase::Downloading, Phase::AwaitingPreparation, Phase::Preparing,
             Phase::Installing, Phase::Installed, Phase::Canceled, Phase::UpdateFailed] {
             state.phase = phase;
             assert!(!state.take_prompt(true, 20261127));

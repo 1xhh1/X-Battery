@@ -1180,6 +1180,7 @@ mod drag_tests {
         let view = crate::store::View {
             phase: crate::store::Phase::Available, available: true, home_visible: true,
             failure: None, last_checked_day: None, progress: None,
+            downloaded: false, restart_wait_secs: None,
         };
         let mut ui = Ui::default();
         assert!(ui.show_home_update(&view));

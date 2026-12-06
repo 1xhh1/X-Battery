@@ -1553,16 +1553,65 @@ impl Signal {
 
     fn wait_for_work_with_limit(&self, seen: &mut u64, limit: Option<u64>) -> bool {
         let interval = self.work_interval_ms(limit);
+        self.wait_until_poked_or_timeout(seen, Duration::from_millis(interval))
+            .is_some()
+    }
+
+    /// 等待指定时长，若收到新刷新/写入信号或退出信号则立即返回。
+    /// 返回 `None` 表示已请求退出，`Some(poked)` 表示是否因新信号被提前唤醒。
+    fn wait_until_poked_or_timeout(&self, seen: &mut u64, timeout: Duration) -> Option<bool> {
         let (request, _) = self.cv.wait_timeout_while(
-            lock_poke(&self.poke), Duration::from_millis(interval),
+            lock_poke(&self.poke), timeout,
             |request| *request == *seen && !self.shutdown.load(Ordering::Relaxed),
         ).unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.shutdown.load(Ordering::Relaxed) {
-            return false;
+            return None;
         }
+        let poked = *request != *seen;
         *seen = *request;
-        true
+        Some(poked)
     }
+}
+
+fn hid_backends() -> impl Iterator<Item = crate::backends::BackendId> {
+    crate::backends::ADDITIONAL_BACKENDS.into_iter().filter(|backend| {
+        !matches!(backend, crate::backends::BackendId::Bluetooth | crate::backends::BackendId::XInput)
+    })
+}
+
+fn due_hid_backends(
+    last_run: &BTreeMap<crate::backends::BackendId, std::time::Instant>,
+    now: std::time::Instant,
+    force_all: bool,
+    interval_ms: impl Fn(Option<u64>) -> u64,
+) -> Vec<crate::backends::BackendId> {
+    hid_backends()
+        .filter(|backend| {
+            force_all
+                || last_run.get(backend).is_none_or(|last| {
+                    now.saturating_duration_since(*last)
+                        >= Duration::from_millis(interval_ms(backend.publish_interval_limit_ms()))
+                })
+        })
+        .collect()
+}
+
+fn next_hid_wait(
+    last_run: &BTreeMap<crate::backends::BackendId, std::time::Instant>,
+    now: std::time::Instant,
+    interval_ms: impl Fn(Option<u64>) -> u64,
+) -> Duration {
+    let mut soonest: Option<Duration> = None;
+    for backend in hid_backends() {
+        let interval = Duration::from_millis(interval_ms(backend.publish_interval_limit_ms()));
+        let remaining = last_run
+            .get(&backend)
+            .map_or(Duration::ZERO, |last| {
+                interval.saturating_sub(now.saturating_duration_since(*last))
+            });
+        soonest = Some(soonest.map_or(remaining, |cur| cur.min(remaining)));
+    }
+    soonest.unwrap_or(Duration::from_secs(1)).max(Duration::from_millis(50))
 }
 
 /// 休眠时缩短轮询间隔，让鼠标移动唤醒后能自动恢复托盘电量。
@@ -2368,59 +2417,143 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
         })
     };
 
-    // 每个品牌有独立的读取与写入队列，慢接口不会拖住 ROG 刷新。
-    let additional_threads = crate::backends::ADDITIONAL_BACKENDS.into_iter().map(|backend| {
+    // 蓝牙与 XInput 保留独立线程互不阻塞；其余 72 个 HID 后端合并为 1 条统一发现线程，
+    // 仅对当前实际插着物理设备的后端按需启停 `device-reader` 读写线程，消除空转常驻线程开销。
+    let mut additional_threads: Vec<std::thread::JoinHandle<()>> = [
+        crate::backends::BackendId::Bluetooth,
+        crate::backends::BackendId::XInput,
+    ]
+    .into_iter()
+    .map(|backend| {
         let shared_t = Arc::clone(&shared);
         let signal_t = Arc::clone(&signal);
         let sender_t = sender;
         std::thread::spawn(move || {
             if crate::mock::enabled() { return; }
             let mut seen = 0;
-            let mut workers = device_workers::Workers::default();
             while signal_t.wait_for_work_with_limit(&mut seen, backend.publish_interval_limit_ms()) {
-                if matches!(backend, crate::backends::BackendId::Bluetooth | crate::backends::BackendId::XInput) {
-                    let generation = *lock_shared(&shared_t).source_write_gen.get(&backend).unwrap_or(&0);
-                    let poll = crate::backends::poll_backend(backend, false).unwrap_or_default();
-                    let mut state = lock_shared(&shared_t);
-                    state.discovery_pending.remove(&backend);
-                    state.publish_additional(backend, poll, generation, seen);
-                } else {
-                    match crate::backends::discover_backend(backend) {
-                        Ok(scan) => {
-                            {
-                                let mut state = lock_shared(&shared_t);
-                                state.discovery_pending.remove(&backend);
-                                if scan.targets.is_empty() { state.source_discoveries.remove(&backend); }
-                                else { state.source_discoveries.insert(backend, scan.clone()); }
-                                state.source_completed.retain(|(source, group), _| *source != backend
-                                    || scan.targets.iter().any(|target| crate::backends::communication_group(target) == *group));
-                                merge_additional_update(&mut state, backend, scan.presence.clone(),
-                                    std::time::Instant::now(), Publication::Presence);
-                                device_workers::cancel_missing_commands(&mut state, backend, &scan.targets);
-                                if scan.targets.is_empty() { state.complete_refresh(backend, seen); }
-                            }
-                            workers.update(backend, &scan, seen, &shared_t, &signal_t, sender_t);
-                        }
-                        Err(error) => {
-                            crate::diagnostics::event_once("device_discovery_failed", &error);
-                            let mut state = lock_shared(&shared_t);
-                            state.discovery_pending.remove(&backend);
-                            merge_additional(&mut state, backend, Default::default());
-                            state.complete_refresh(backend, seen);
-                        }
-                    }
+                let generation = *lock_shared(&shared_t).source_write_gen.get(&backend).unwrap_or(&0);
+                let poll = crate::backends::poll_backend(backend, false).unwrap_or_default();
+                let mut state = lock_shared(&shared_t);
+                state.discovery_pending.remove(&backend);
+                state.publish_additional(backend, poll, generation, seen);
+                if state.device_keys_dirty {
+                    if settings::save(&state.cfg).is_ok() { state.device_keys_dirty = false; }
+                    else { tray_log("device identity preferences save failed"); }
                 }
-                {
-                    let mut state = lock_shared(&shared_t);
-                    if state.device_keys_dirty {
-                        if settings::save(&state.cfg).is_ok() { state.device_keys_dirty = false; }
-                        else { tray_log("device identity preferences save failed"); }
-                    }
-                }
+                drop(state);
                 sender_t.notice();
             }
         })
-    }).collect::<Vec<_>>();
+    })
+    .collect();
+
+    {
+        let shared_t = Arc::clone(&shared);
+        let signal_t = Arc::clone(&signal);
+        let sender_t = sender;
+        let hid_thread = std::thread::Builder::new()
+            .name("hid-discovery".into())
+            .spawn(move || {
+                if crate::mock::enabled() { return; }
+                let mut seen = 0;
+                let mut workers: BTreeMap<crate::backends::BackendId, device_workers::Workers> =
+                    BTreeMap::new();
+                let mut last_run: BTreeMap<crate::backends::BackendId, std::time::Instant> =
+                    BTreeMap::new();
+                let mut force_all = true;
+                loop {
+                    if signal_t.shutdown.load(Ordering::Relaxed) { break; }
+                    let now = std::time::Instant::now();
+                    let due = due_hid_backends(&last_run, now, force_all, |limit| {
+                        signal_t.work_interval_ms(limit)
+                    });
+                    force_all = false;
+                    if !due.is_empty() {
+                        let pass = crate::backends::HidDiscoveryPass::scan();
+                        let pass_time = std::time::Instant::now();
+                        for backend in due {
+                            last_run.insert(backend, pass_time);
+                            let scan_result = match &pass {
+                                Ok(shared_pass) => shared_pass.discover(backend),
+                                Err(error) => Err(error.clone()),
+                            };
+                            match scan_result {
+                                Ok(scan) => {
+                                    {
+                                        let mut state = lock_shared(&shared_t);
+                                        state.discovery_pending.remove(&backend);
+                                        if scan.targets.is_empty() {
+                                            state.source_discoveries.remove(&backend);
+                                        } else {
+                                            state.source_discoveries.insert(backend, scan.clone());
+                                        }
+                                        state.source_completed.retain(|(source, group), _| {
+                                            *source != backend
+                                                || scan.targets.iter().any(|target| {
+                                                    crate::backends::communication_group(target)
+                                                        == *group
+                                                })
+                                        });
+                                        merge_additional_update(
+                                            &mut state,
+                                            backend,
+                                            scan.presence.clone(),
+                                            std::time::Instant::now(),
+                                            Publication::Presence,
+                                        );
+                                        device_workers::cancel_missing_commands(
+                                            &mut state,
+                                            backend,
+                                            &scan.targets,
+                                        );
+                                        if scan.targets.is_empty() {
+                                            state.complete_refresh(backend, seen);
+                                        }
+                                    }
+                                    if !scan.targets.is_empty() || workers.contains_key(&backend) {
+                                        workers.entry(backend).or_default().update(
+                                            backend, &scan, seen, &shared_t, &signal_t, sender_t,
+                                        );
+                                    }
+                                }
+                                Err(error) => {
+                                    crate::diagnostics::event_once("device_discovery_failed", &error);
+                                    let mut state = lock_shared(&shared_t);
+                                    state.discovery_pending.remove(&backend);
+                                    merge_additional(&mut state, backend, Default::default());
+                                    state.complete_refresh(backend, seen);
+                                }
+                            }
+                        }
+                        {
+                            let mut state = lock_shared(&shared_t);
+                            if state.device_keys_dirty {
+                                if settings::save(&state.cfg).is_ok() {
+                                    state.device_keys_dirty = false;
+                                } else {
+                                    tray_log("device identity preferences save failed");
+                                }
+                            }
+                        }
+                        sender_t.notice();
+                    }
+                    let wait = next_hid_wait(&last_run, std::time::Instant::now(), |limit| {
+                        signal_t.work_interval_ms(limit)
+                    });
+                    match signal_t.wait_until_poked_or_timeout(&mut seen, wait) {
+                        Some(poked) => {
+                            if poked {
+                                force_all = true;
+                            }
+                        }
+                        None => break,
+                    }
+                }
+            })
+            .expect("spawn hid-discovery thread");
+        additional_threads.push(hid_thread);
+    }
 
     // ── 主刷新线程 ──────────────────────────────────────────
     let refresh_thread = {
@@ -2566,7 +2699,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                             && win32::GetForegroundWindow() == hwnd
                     };
                     let (changed, error) = store_min.tick(&shared_language, &signal_min);
-                    let fast = store_min.busy();
+                    let fast = store_min.polling();
                     if store_fast_timer.replace(fast) != fast {
                         unsafe { win32::SetTimer(hwnd, STORE_TIMER, if fast { 200 } else { 1000 }, 0); }
                     }
@@ -3187,7 +3320,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
     signal.request_quit();
     join_bounded(history_thread, Duration::from_millis(4000));
     join_bounded(refresh_thread, Duration::from_millis(4000));
-    for thread in additional_threads { join_bounded(thread, Duration::from_millis(500)); }
+    for thread in additional_threads { join_bounded(thread, Duration::from_millis(1500)); }
     {
         let gate = lock_shared(&shared).history_gate.clone();
         let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());

@@ -1517,7 +1517,7 @@ mod animation_tests {
                     store: crate::store::View {
                         phase: crate::store::Phase::Unsupported, available: false,
                         home_visible: false, failure: None, last_checked_day: None,
-                        progress: None,
+                        progress: None, downloaded: false, restart_wait_secs: None,
                     },
                 };
                 draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)
@@ -1788,7 +1788,7 @@ mod animation_tests {
                 store: crate::store::View {
                     phase: crate::store::Phase::Unsupported, available: false,
                     home_visible: false, failure: None, last_checked_day: None,
-                    progress: None,
+                    progress: None, downloaded: false, restart_wait_secs: None,
                 },
             };
             draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)

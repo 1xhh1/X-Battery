@@ -189,7 +189,7 @@ fn known_source(path: &str) -> bool {
             "mchose_r9", "mod", "mojhon", "moondrop", "page_command", "pulsar", "rapoo", "rapoo_config",
             "rapoo_legacy", "rapoo_mt560", "rapoo_office", "razer", "razer_capabilities", "rog",
             "sony", "standard", "status", "steelseries", "trace", "veekos", "vgn", "vgn_beiying",
-            "vgn_dragonfly3", "vgn_keyboard", "vgn_ry", "xiberia", "xinput",
+            "vgn_dragonfly3", "vgn_keyboard", "vgn_ry", "via_keyboard", "xiberia", "xinput",
         ],
         "src/ui" => &[
             "canvas", "device_name", "dropdown", "feedback", "feedback_icons", "frame", "gfx",

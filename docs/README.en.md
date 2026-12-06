@@ -21,6 +21,9 @@
   <a href="#requirements">
     <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-1E293B?style=for-the-badge" alt="Windows 10 / 11 x64" />
   </a>
+  <a href="../LICENSE">
+    <img src="https://img.shields.io/badge/License-GPL--3.0-3B82F6?style=for-the-badge" alt="GPL-3.0" />
+  </a>
 </p>
 
 <p>
@@ -113,11 +116,11 @@
 | Category | Integrated Brands &amp; Protocols |
 | :--- | :--- |
 | **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Lamzu, WLMouse, Pulsar, Inphic |
-| **Keyboards** | Logitech HID++, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU |
+| **Keyboards** | Logitech HID++, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
 | **Headsets** | Logitech, Razer, HyperX, SteelSeries Arctis, Sony INZONE, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE |
 | **Controllers** | Sony DualSense / DualSense Edge, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
 | **Standard HID** | Devices exposing standard HID Battery Strength descriptors (battery only) |
-| **Bluetooth (Generic)** | Classic / dual-mode devices whose battery Windows already displays in Settings (reads OS cache without polling device commands) |
+| **Bluetooth (Generic)** | Classic, dual-mode and pure BLE / GATT devices whose battery Windows exposes (verifies live connection state via OS APIs without polling device commands) |
 
 > **Full references**: [Multi-brand compatibility](COMPATIBILITY.en.md) · [Protocol research](PROTOCOLS.en.md) · [Rapoo nRF54L catalogue (Chinese)](RAPOO_MODELS.md) · [ASUS / ROG catalogue](ROG_MODELS.en.md)
 
@@ -228,4 +231,5 @@ powershell -File tools/build-release.ps1
 
 ## License
 
-This repository does not currently include a `LICENSE` file; copyright remains with the author. Please open an [issue](https://github.com/youmikk/X-Battery/issues) before reusing code in another project.
+- **Source code**: Licensed under the [GNU General Public License v3.0 (GPL-3.0-only)](../LICENSE). Any modified or redistributed versions must be released under GPL-3.0 with corresponding source code.
+- **Brand assets**: The `X-Battery` name and visual/icon assets under `assets/` remain all rights reserved by the author. Derivative distributions should replace them with distinct branding.

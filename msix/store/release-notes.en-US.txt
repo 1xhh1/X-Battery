@@ -1,6 +1,7 @@
-1.5.4
+1.5.5
 
-- Add hover highlight feedback to the taskbar battery strip and a per-device Show in taskbar toggle in Device Preferences.
-- Add customizable low-battery thresholds (10%–30%) with global defaults and per-device overrides synced across the taskbar strip, battery rings, tray popup and notifications.
-- Add an optional full-battery Windows notification (off by default) to remind you to unplug once a charging device reaches 100%.
-- Unify tray quick-view interactions: left-clicking any device expands an inline drawer with a quick Details link, right-clicking jumps straight to Device Details, and DPI loading states are clearly shown.
+- Improve Microsoft Store in-app updates to begin downloading immediately after launch and display a live countdown before auto-restart when needed.
+- Expand generic Bluetooth battery support to cover pure BLE / GATT peripherals and clean up system Hands-Free name suffixes.
+- Add read-only battery support for generic VIA / QMK wireless keyboards that expose the battery extension.
+- Reduce idle background thread count and memory footprint across background discovery and non-input windows.
+- Adopt the GPL-3.0-only open-source license for source code.

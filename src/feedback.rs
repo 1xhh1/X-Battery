@@ -292,6 +292,7 @@ pub fn collect_probe() -> Result<String, String> {
             super::backends::BackendId::AulaL9 => &super::backends::aula_l9::AulaL9,
             super::backends::BackendId::MchoseA5 => &super::backends::mchose_a5::MchoseA5,
             super::backends::BackendId::RazerKraken => &super::backends::razer_kraken::RazerKraken,
+            super::backends::BackendId::ViaKeyboard => &super::backends::via_keyboard::ViaKeyboard,
             super::backends::BackendId::Cherry => &super::backends::cherry::Cherry,
             super::backends::BackendId::Lofree => &super::backends::lofree::Lofree,
             super::backends::BackendId::Nova => &super::backends::steelseries::Nova,

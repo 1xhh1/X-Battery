@@ -875,6 +875,56 @@ use super::store_updates::StorePreparation;
     }
 
     #[test]
+    fn unified_hid_scheduler_honors_per_backend_cadence_and_poke() {
+        let signal = Signal::new(60);
+        let start = std::time::Instant::now();
+        let mut last_run = BTreeMap::new();
+
+        // 首次启动时全部 HID 后端都应立即执行（不含 Bluetooth / XInput）。
+        let initial = due_hid_backends(&last_run, start, true, |limit| signal.work_interval_ms(limit));
+        assert!(!initial.contains(&BackendId::Bluetooth));
+        assert!(!initial.contains(&BackendId::XInput));
+        assert!(initial.contains(&BackendId::Rapoo));
+        assert!(initial.contains(&BackendId::LogitechHeadset));
+        assert_eq!(initial.len(), crate::backends::ADDITIONAL_BACKENDS.len() - 2);
+
+        for backend in &initial {
+            last_run.insert(*backend, start);
+        }
+
+        // 2 秒后只有 2s 节奏的后端（如 Rapoo / DualSense）到期，10s / 120s 后端不重复触发。
+        let at_2s = start + Duration::from_secs(2);
+        let due_2s = due_hid_backends(&last_run, at_2s, false, |limit| signal.work_interval_ms(limit));
+        assert!(due_2s.contains(&BackendId::Rapoo));
+        assert!(due_2s.contains(&BackendId::DualSense));
+        assert!(!due_2s.contains(&BackendId::Logitech));
+        assert!(!due_2s.contains(&BackendId::LogitechHeadset));
+
+        // 收到手动刷新或写入信号（force_all=true）时全部 HID 后端立刻唤醒。
+        let forced = due_hid_backends(&last_run, start + Duration::from_millis(200), true, |limit| {
+            signal.work_interval_ms(limit)
+        });
+        assert_eq!(forced.len(), initial.len());
+
+        // 下次等待时间应精确贴合最快到期的 2 秒后端。
+        let wait = next_hid_wait(&last_run, start + Duration::from_millis(500), |limit| {
+            signal.work_interval_ms(limit)
+        });
+        assert_eq!(wait, Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn store_downloading_polls_fast_without_blocking_app_actions() {
+        let updates = StoreUpdates {
+            controller: crate::store::Controller::for_test_phase(crate::store::Phase::Downloading),
+            ..dormant_store_updates()
+        };
+        assert!(!updates.busy());
+        assert!(updates.polling());
+        assert_eq!(updates.close_action("minimize", true, true), WindowCloseAction::Hide);
+    }
+
+    #[test]
     fn store_installation_overrides_close_to_tray_and_close_confirmation() {
         let updates = dormant_store_updates();
         updates.preparation.replace(Some(preparation(StorePreparationAction::Install)));
