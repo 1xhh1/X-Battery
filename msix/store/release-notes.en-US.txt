@@ -1,8 +1,6 @@
-1.5.6
+1.5.7
 
-- Add battery readout, DPI adjustment, and polling rate configuration for SteelSeries Rival 3, Aerox 3/5/9, and Prime wireless mice.
-- Add battery readout, DPI adjustment, and polling rate configuration for Corsair Dark Core, M75, M65, Sabre, Nightsabre, Scimitar, Ironclaw, Katar Pro, and Harpoon wireless mice and Slipstream receivers.
-- Add battery readout support for Corsair and SteelSeries wireless keyboards and extended wireless headsets.
-- Add battery readout support for Razer BlackShark and Barracuda headsets, HyperX mice and headsets, Keychron mice and keyboards, ASUS ROG and TUF wireless headsets, Sony PULSE 3D, Logitech Astro A50 Gen 5, Audeze, JBL, Jabra, and EPOS peripherals.
-- Add battery readout support across Darmoshark, Waizowl, Glorious, WLmouse, G-Wolves, LAMZU, Ninjutso, Finalmouse, VAXEE, NZXT, MSI, Cooler Master, Delux, Lenovo Legion, Machenike, ThundeRobot, Xiaomi, CHERRY, HP, CHAOS, and RAWM wireless mice and headsets.
-- Add battery readout support for Sony DualShock 4, Nintendo Switch Pro and Joy-Con, Valve Steam Controller 2025, NVIDIA SHIELD, Amazon Luna, Beitong KP40D, and SInput controllers.
+- Add a single-page first-run setup dialog to configure launch at startup, minimize to background on close, taskbar battery strip placement, and system tray numeric icon.
+- Include quick usage tips in first-run setup covering the taskbar and tray quick panel, inline DPI and polling rate controls, and right-clicking a device row to open Device Details.
+- Keep existing users undisturbed on upgrade without showing the setup dialog, while offering a dismissible startup prompt on Home if launch at startup is off.
+- Improve UI animation recovery reliability after window resizing.

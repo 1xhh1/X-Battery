@@ -1,8 +1,6 @@
-1.5.6
+1.5.7
 
-- 新增赛睿 Rival 3、Aerox 3/5/9、Prime 系列无线鼠标的电量读取及 DPI 与回报率设置支持。
-- 新增海盗船 Dark Core、M75、M65、Sabre、Nightsabre、Scimitar、Ironclaw、Katar Pro、Harpoon 系列无线鼠标及 Slipstream 接收器的电量读取与 DPI、回报率配置支持。
-- 新增海盗船与赛睿无线键盘及全系扩展无线耳机的电量读取支持。
-- 新增雷蛇 BlackShark 与 Barracuda 无线耳机、HyperX 键鼠耳机、Keychron 键鼠、ASUS ROG 与 TUF 无线耳机、Sony PULSE 3D、Logitech Astro A50 Gen 5、Audeze、JBL、Jabra、EPOS 等国际外设电量读取支持。
-- 新增达摩鲨、Waizowl、Glorious、WLmouse、G-Wolves、LAMZU、Ninjutso、Finalmouse、VAXEE、NZXT、MSI、酷冷至尊、多彩、联想拯救者、机械师、雷神、小米、CHERRY、HP、CHAOS、RAWM 等多品牌无线鼠标及耳机电量读取支持。
-- 新增 Sony DualShock 4、Nintendo Switch Pro 与 Joy-Con、Valve Steam Controller 2025、NVIDIA SHIELD、Amazon Luna、北通鲲鹏及开源 SInput 手柄电量读取支持。
+- 新增首次安装快速上手配置引导，一页完成开机自启、关闭主窗口后台常驻、任务栏电量条位置及系统托盘数字图标配置。
+- 首次上手引导内置快捷操作指引，说明任务栏与托盘快速面板、DPI 与回报率快捷切换及右键设备行直达详情页操作。
+- 已有用户升级时保持原配置且不弹出上手窗口，尚未开启开机自启时在首页顶部提供可关闭的轻量开启提示。
+- 优化调整窗口大小后的界面动效恢复稳定性。

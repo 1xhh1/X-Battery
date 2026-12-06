@@ -141,10 +141,10 @@
 2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Left-click any device to expand its inline controls/drawer, or right-click to jump straight to Device Details.
 3. **Customize**: Rename devices, override icons, toggle taskbar visibility and set per-device low-battery thresholds in device details; adjust taskbar side (Left / Right), global low-battery threshold, full-charge alerts, theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
 
-### Latest Release `v1.5.6`
+### Latest Release `v1.5.7`
 
-- Add battery readout, DPI adjustment, and polling rate configuration for SteelSeries Rival 3 / Aerox / Prime and Corsair Bragi / Slipstream wireless mice.
-- Broadly expand read-only battery coverage across Corsair and SteelSeries keyboards and headsets, Razer and ASUS wireless headsets, HyperX, Keychron, Darmoshark, Waizowl, Glorious, LAMZU, Ninjutso, Finalmouse, Lenovo Legion, Delux, Xiaomi, CHERRY, HP, Sony DualShock 4, Switch Pro / Joy-Con, Steam Controller 2025, Beitong KP40D, and more. See the [full changelog](../CHANGELOG.md).
+- Add a single-page first-run setup dialog for launch at startup, minimize to background on close, taskbar strip side (left/right), and system tray icon, plus quick tips for the tray panel, DPI/polling switching, and right-click jump to Device Details.
+- Keep upgraded users undisturbed without showing the setup dialog while offering a dismissible startup prompt on Home when startup is disabled, and improve animation recovery after window resizing. See the [full changelog](../CHANGELOG.md).
 
 <a id="requirements"></a>
 
