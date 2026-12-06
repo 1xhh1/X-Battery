@@ -117,6 +117,28 @@ enum ProtoKind {
     JblFeature,
     /// 杰理方案 2.4G 无线耳机：JL_RCSP TLV + CRC16-CCITT-FALSE。
     JieliTlv,
+    /// 华硕 ROG Avnera 耳机（TUF Gaming H3 Wireless / ROG Strix Go 2.4）：Feature `0xFF`。
+    RogAvneraHs { pid: u16 },
+    /// CHAOS M1 / M2 / M3 无线鼠标：`02 11 02/01` → `02 03 <pct>`。
+    ChaosM2 { wired: bool },
+    /// CROCIRIS X7 / X7S 系列鼠标：`AA 12` → `55 12` 电量/充电/在线态。
+    CrocirisX7,
+    /// Delux M618XSD / M900 Pro+ / M800 Ultra / M700 Pro+：`04 20 00 1A 06`。
+    DeluxM618,
+    /// Delux M800 Pro（USB）：Feature `0C 01 20 00 01` → `[18]=pct [19]=state`。
+    DeluxM800,
+    /// 联想拯救者 Legion M6X Pro（Feature 33B）与 M6X Pro 8K（64B Output）。
+    LenovoM6xPro { is_8k: bool },
+    /// Ninjutso Sora V3：Feature `06 12 00 00 01` → `[8]=pct`。
+    NinjutsoV3,
+    /// 小米无线鼠标 4 Pro（M002）：Feature `05 <prefix> 16`。
+    XiaomiM002 { prefix: u8 },
+    /// CHERRY MW5500：Feature `00 82`（9B）→ 65B Input `[9]&0x7F`。
+    CherryMw5500,
+    /// 惠普 HP Engineer 1（E1LV）：8B `B5 01` 链路检测 + `B5 05 00 60` 寄存器回包。
+    HpEngineer1,
+    /// RAWM 无线鼠标（SA-MH01 / ES21 等）：JSON 电量流协议。
+    RawmJson { wired: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -1218,6 +1240,127 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Gamepad,
         proto: ProtoKind::SInput,
     },
+    // ── CHAOS M1 / M2 / M3（精确 PID，须置于 1915 通配之前）──
+    ProtoEntry {
+        name: "CHAOS M1",
+        vid: 0x1915,
+        pid: 0x520c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M1",
+        vid: 0x1915,
+        pid: 0x520b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: true },
+    },
+    ProtoEntry {
+        name: "CHAOS M1",
+        vid: 0x1915,
+        pid: 0x521c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M1 PRO",
+        vid: 0x1915,
+        pid: 0x530c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M1 PRO",
+        vid: 0x1915,
+        pid: 0x530b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: true },
+    },
+    ProtoEntry {
+        name: "CHAOS M1 PRO",
+        vid: 0x1915,
+        pid: 0x531c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M2 PRO",
+        vid: 0x1915,
+        pid: 0x540c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M2 PRO",
+        vid: 0x1915,
+        pid: 0x540b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: true },
+    },
+    ProtoEntry {
+        name: "CHAOS M2 PRO",
+        vid: 0x1915,
+        pid: 0x541c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M3 PRO",
+        vid: 0x1915,
+        pid: 0x550c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
+    ProtoEntry {
+        name: "CHAOS M3 PRO",
+        vid: 0x1915,
+        pid: 0x550b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: true },
+    },
+    ProtoEntry {
+        name: "CHAOS M3 PRO",
+        vid: 0x1915,
+        pid: 0x551c,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::ChaosM2 { wired: false },
+    },
     // ── 达摩鲨 Darmoshark & Waizowl 无线鼠标 ─────────────────
     ProtoEntry {
         name: "Waizowl OGM 8K",
@@ -1613,6 +1756,367 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Headset,
         proto: ProtoKind::JieliTlv,
     },
+    // ── 第五批长尾：ROG Avnera / CROCIRIS / Delux / 联想 Pro / Ninjutso / 小米 / CHERRY / HP / RAWM ──
+    ProtoEntry {
+        name: "ASUS TUF Gaming H3 Wireless",
+        vid: 0x0b05,
+        pid: 0x1963,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RogAvneraHs { pid: 0x1963 },
+    },
+    ProtoEntry {
+        name: "ASUS ROG Strix Go 2.4",
+        vid: 0x0b05,
+        pid: 0x18d6,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RogAvneraHs { pid: 0x18d6 },
+    },
+    ProtoEntry {
+        name: "ASUS ROG Strix Go 2.4",
+        vid: 0x0b05,
+        pid: 0x18d7,
+        usage_page: 0xffff,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Headset,
+        proto: ProtoKind::RogAvneraHs { pid: 0x18d7 },
+    },
+    ProtoEntry {
+        name: "CROCIRIS X7",
+        vid: 0x36f9,
+        pid: 0xaa20,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CrocirisX7,
+    },
+    ProtoEntry {
+        name: "CROCIRIS X7S",
+        vid: 0x36f9,
+        pid: 0xaa22,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CrocirisX7,
+    },
+    ProtoEntry {
+        name: "CROCIRIS Wireless Mouse",
+        vid: 0x36f9,
+        pid: 0,
+        usage_page: 0xff0a,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CrocirisX7,
+    },
+    ProtoEntry {
+        name: "Delux M618XSD",
+        vid: 0x320f,
+        pid: 0x221d,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M900 Pro+",
+        vid: 0x320f,
+        pid: 0x2260,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M900 Pro+",
+        vid: 0x320f,
+        pid: 0x226d,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M800 / M600 Ultra",
+        vid: 0x320f,
+        pid: 0x225b,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M800 / M600 Ultra",
+        vid: 0x320f,
+        pid: 0x225a,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M700 Pro+",
+        vid: 0x320f,
+        pid: 0x2271,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M800 Ultra",
+        vid: 0x320f,
+        pid: 0x2289,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM618,
+    },
+    ProtoEntry {
+        name: "Delux M800 Pro",
+        vid: 0x248a,
+        pid: 0x5b2e,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::DeluxM800,
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X Pro",
+        vid: 0x17ef,
+        pid: 0x61b8,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6xPro { is_8k: false },
+    },
+    ProtoEntry {
+        name: "Lenovo Legion M6X Pro 8K",
+        vid: 0x17ef,
+        pid: 0x61e0,
+        usage_page: 0xff1c,
+        usage: 0x0092,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::LenovoM6xPro { is_8k: true },
+    },
+    ProtoEntry {
+        name: "Ninjutso Sora V3",
+        vid: 0x093a,
+        pid: 0xeb02,
+        usage_page: 0xff01,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NinjutsoV3,
+    },
+    ProtoEntry {
+        name: "Ninjutso Sora V3",
+        vid: 0x093a,
+        pid: 0xe010,
+        usage_page: 0xff01,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::NinjutsoV3,
+    },
+    ProtoEntry {
+        name: "Xiaomi Wireless Mouse 4 Pro",
+        vid: 0x2717,
+        pid: 0x5110,
+        usage_page: 0xffef,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::XiaomiM002 { prefix: 0 },
+    },
+    ProtoEntry {
+        name: "Xiaomi Wireless Mouse 4 Pro",
+        vid: 0x2717,
+        pid: 0x5111,
+        usage_page: 0xffef,
+        usage: 0,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::XiaomiM002 { prefix: 1 },
+    },
+    ProtoEntry {
+        name: "CHERRY MW5500",
+        vid: 0x046a,
+        pid: 0x0133,
+        usage_page: 0xff10,
+        usage: 0x0001,
+        mi: Some(2),
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::CherryMw5500,
+    },
+    ProtoEntry {
+        name: "HP Engineer 1 Mouse",
+        vid: 0x276d,
+        pid: 0x3507,
+        usage_page: 0xffb5,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::HpEngineer1,
+    },
+    ProtoEntry {
+        name: "RAWM SA-MH01",
+        vid: 0x1915,
+        pid: 0x232a,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM SA-MH01",
+        vid: 0x1915,
+        pid: 0x232c,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: true },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x232b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2328,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2335,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2336,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x233b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x233c,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2346,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2347,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x234b,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: false },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2348,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: true },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2349,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: true },
+    },
+    ProtoEntry {
+        name: "RAWM Wireless Mouse",
+        vid: 0x1915,
+        pid: 0x2352,
+        usage_page: 0xff00,
+        usage: 0x0001,
+        mi: None,
+        family: DeviceFamily::Mouse,
+        proto: ProtoKind::RawmJson { wired: true },
+    },
 ];
 
 fn path_has_mi(path: &str, expected: u8) -> bool {
@@ -1677,6 +2181,18 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
         ProtoKind::EposH3Pro { .. } => i.output_len >= 107 && i.input_len >= 19,
         ProtoKind::JblFeature => i.feature_len >= 2,
         ProtoKind::JieliTlv => i.output_len >= 64 && i.input_len >= 14,
+        ProtoKind::RogAvneraHs { .. } => i.feature_len >= 64,
+        ProtoKind::ChaosM2 { .. } => i.output_len >= 33 && i.input_len >= 3,
+        ProtoKind::CrocirisX7 => i.output_len >= 64 && i.input_len >= 9,
+        ProtoKind::DeluxM618 => i.output_len >= 64 && i.input_len >= 10,
+        ProtoKind::DeluxM800 => i.feature_len >= 33,
+        ProtoKind::LenovoM6xPro { is_8k: false } => i.feature_len == 33,
+        ProtoKind::LenovoM6xPro { is_8k: true } => i.output_len == 64 && i.input_len == 64,
+        ProtoKind::NinjutsoV3 => i.feature_len >= 16,
+        ProtoKind::XiaomiM002 { .. } => i.feature_len >= 6,
+        ProtoKind::CherryMw5500 => i.input_len == 65 && i.output_len == 65 && i.feature_len == 9,
+        ProtoKind::HpEngineer1 => i.input_len == 8 && i.output_len == 8 && i.feature_len == 0,
+        ProtoKind::RawmJson { .. } => i.output_len >= 64 && i.input_len >= 64,
     }
 }
 
@@ -2679,6 +3195,215 @@ fn parse_jieli_tlv(buf: &[u8], expected_seq: u8) -> Option<Parsed> {
     None
 }
 
+fn parse_rog_avnera_hs(buf: &[u8], pid: u16) -> Option<Parsed> {
+    if buf.len() < 13 || buf[0] != 0xff {
+        return None;
+    }
+    let raw = u16::from_le_bytes([buf[11], buf[12]]);
+    if pid == 0x1963 {
+        if buf[1] != 0x12 || buf[3] != 0xfe || buf[9] == 0x0a {
+            return None;
+        }
+        if raw == 0 {
+            return Some(Parsed::Offline);
+        }
+        if !(2500..=4500).contains(&raw) {
+            return None;
+        }
+        const MV: [u16; 8] = [3320, 3500, 3600, 3700, 3800, 3900, 4000, 4150];
+        const PCT: [u8; 8] = [0, 8, 20, 35, 55, 70, 85, 100];
+        let lin = interpolate_mv_curve(raw, &MV, &PCT);
+        let step25 = (u16::from(lin).div_ceil(25) * 25).min(100) as u8;
+        let mut p = estimated_battery(step25, Some(buf[9] == 0x05));
+        if let Parsed::Battery(ref mut b) = p {
+            b.voltage_mv = Some(raw);
+        }
+        return Some(p);
+    }
+    if buf[1] == 0x00 || raw == 0 {
+        return Some(Parsed::Offline);
+    }
+    if buf[1] != 0x1b || !(2500..=4500).contains(&raw) {
+        return None;
+    }
+    let chg = buf[9] == 0x0a || pid == 0x18d7;
+    let mv = raw.saturating_sub(if chg { 160 } else { 0 });
+    let pct = if mv >= 4100 { 100 } else if mv >= 3800 { 75 } else if mv >= 3700 { 50 } else if mv >= 3500 { 25 } else { 10 };
+    let mut p = estimated_battery(pct, Some(chg));
+    if let Parsed::Battery(ref mut b) = p {
+        b.voltage_mv = Some(mv);
+    }
+    Some(p)
+}
+
+fn parse_chaos_m2(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() >= 3 && buf[0] == 0x02 && buf[1] == 0x03 && (1..=100).contains(&buf[2]) {
+        return Some(exact_battery(buf[2], Some(false), None));
+    }
+    None
+}
+
+fn parse_crociris_x7(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 9 {
+        return None;
+    }
+    let d = if buf.len() >= 10 && buf[0] == 0x00 && buf[1] == 0x55 && buf[2] == 0x12 { &buf[1..] } else { buf };
+    if d.len() < 9 || d[0] != 0x55 || d[1] != 0x12 || d[2] < 5 || usize::from(d[2]) > d.len() - 4 || d[3] != 0x00 {
+        return None;
+    }
+    let mode = d[7] & 0x0f;
+    if (mode == 1 && d[8] != 1) || mode > 1 || d[5] == 0 {
+        return Some(Parsed::Offline);
+    }
+    if d[5] > 100 {
+        return None;
+    }
+    Some(exact_battery(d[5], Some(d[4] == 1 && d[6] != 1), None))
+}
+
+fn build_delux_m618() -> [u8; 64] {
+    let mut out = [0u8; 64];
+    out[0] = 0x04;
+    out[1] = 0x20;
+    out[3] = 0x1a;
+    out[4] = 0x06;
+    out
+}
+
+fn parse_delux_m618(buf: &[u8], pid: u16) -> Option<Parsed> {
+    if buf.len() < 10 || buf[0] != 0x04 {
+        return None;
+    }
+    if pid == 0x2260 && buf.len() == 64 && buf[1] == 0 && buf[2] == 0 && buf[3] == 0x50 && buf[4] == 0x06 {
+        return Some(Parsed::Offline);
+    }
+    if buf[3] != 0x1a {
+        return None;
+    }
+    if buf[8] == 0 {
+        return Some(Parsed::Offline);
+    }
+    let pct = buf[8].min(100);
+    Some(exact_battery(pct, Some(buf[9] != 0 && pct < 100), None))
+}
+
+fn parse_delux_m800(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 20 || buf[0] != 0x0c || buf[2] != 0x20 || !(1..=100).contains(&buf[18]) {
+        return None;
+    }
+    Some(exact_battery(buf[18], Some(buf[19] == 1), None))
+}
+
+fn parse_lenovo_m6x_pro(buf: &[u8], is_8k: bool) -> Option<Parsed> {
+    let (pct, state) = if is_8k {
+        if buf.len() < 14 || buf[0] != 0x04 || buf[3] != 0x1a || buf[7] >= 0xfe {
+            return None;
+        }
+        if buf[8] == 0 && buf[9] == 0 {
+            return None;
+        }
+        (buf[8], buf[9])
+    } else {
+        if buf.len() < 22 || buf[0] != 0x0c {
+            return None;
+        }
+        if buf[21] == 0 {
+            return Some(Parsed::Offline);
+        }
+        (buf[18], buf[19])
+    };
+    if pct > 100 || state > 2 {
+        return None;
+    }
+    let final_pct = if state == 2 { 100 } else { pct };
+    Some(exact_battery(final_pct, Some(state == 1), None))
+}
+
+fn parse_xiaomi_m002(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() < 6 {
+        return None;
+    }
+    let pos = (0..4.min(buf.len().saturating_sub(3))).find(|&idx| buf[idx] == 0x16)?;
+    let chg = buf[pos + 2];
+    let lvl = buf[pos + 3];
+    if lvl > 100 || chg > 3 {
+        return None;
+    }
+    Some(exact_battery(lvl, Some(chg != 0 && lvl < 100), None))
+}
+
+fn parse_cherry_mw5500(buf: &[u8]) -> Option<Parsed> {
+    if buf.len() != 65 || buf[0] != 0 || buf[10] != 1 {
+        return None;
+    }
+    let pct = buf[9] & 0x7f;
+    (pct <= 100).then(|| exact_battery(pct, None, None))
+}
+
+fn parse_hp_engineer1(buf: &[u8], link_offline: bool) -> Option<Parsed> {
+    if buf.len() != 8
+        || buf[0] != 0xb5
+        || buf[1] != 0x05
+        || buf[2] != 0x20
+        || buf[3] != 4
+        || buf[4] > 100
+        || buf[6] > 1
+    {
+        return None;
+    }
+    let pct = buf[4];
+    let charging = buf[6] == 1;
+    if link_offline && !charging && pct == 0 {
+        return Some(Parsed::Offline);
+    }
+    Some(exact_battery(pct, Some(charging && pct < 100), None))
+}
+
+fn parse_rawm_json(stream: &[u8]) -> Option<Parsed> {
+    let start = stream.iter().position(|&b| b == b'{')?;
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut end = None;
+    for (idx, &b) in stream[start..].iter().enumerate() {
+        if b == 0 {
+            break;
+        }
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    end = Some(start + idx + 1);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let slice = std::str::from_utf8(&stream[start..end?]).ok()?;
+    let val: serde_json::Value = serde_json::from_str(slice).ok()?;
+    let pct = val.get("battery")?.as_u64()?;
+    if pct > 100 {
+        return None;
+    }
+    let chg = val
+        .get("charging")
+        .and_then(|v| v.as_bool().or_else(|| v.as_u64().map(|n| n != 0)));
+    Some(exact_battery(pct as u8, chg, None))
+}
+
 fn read_passive(i: &HidInterface, mut parse: impl FnMut(&[u8]) -> Option<Parsed>) -> Result<Parsed, String> {
     let mut dev = HidDevice::open_read_only(i)?;
     let deadline = Instant::now() + Duration::from_millis(500);
@@ -3321,6 +4046,197 @@ fn query_entry(i: &HidInterface, entry: &ProtoEntry) -> Result<Parsed, String> {
                 .ok_or(UNAVAILABLE)?;
             parse_jieli_tlv(&resp, 1).ok_or_else(|| UNAVAILABLE.into())
         }
+        ProtoKind::RogAvneraHs { pid } => {
+            let flen = usize::from(i.feature_len).clamp(64, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            if pid == 0x1963 {
+                req[..9].copy_from_slice(&[0xff, 0x07, 0x00, 0xfd, 0x04, 0x0c, 0xf1, 0x02, 0x01]);
+            } else {
+                req[..10].copy_from_slice(&[0xff, 0x08, 0x00, 0xfd, 0x04, 0x12, 0xf1, 0x03, 0x52, 0x01]);
+            }
+            ch.send(&req, 300)?;
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(if pid == 0x1963 { 50 } else { 35 }));
+                if let Ok(resp) = ch.receive(0xff, 300) {
+                    if let Some(parsed) = parse_rog_avnera_hs(&resp, pid) {
+                        return Ok(parsed);
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::ChaosM2 { wired } => {
+            let mut dev = HidDevice::open(i)?;
+            let mut req = vec![0u8; usize::from(i.output_len).clamp(33, 65)];
+            req[0] = 0x02;
+            req[1] = 0x11;
+            req[2] = if wired { 0x01 } else { 0x02 };
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_chaos_m2(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_chaos_m2(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::CrocirisX7 => {
+            let mut dev = HidDevice::open(i)?;
+            let len = usize::from(i.output_len).clamp(64, 65);
+            let off = usize::from(len >= 65);
+            let mut req = vec![0u8; len];
+            req[off] = 0xaa;
+            req[off + 1] = 0x12;
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_crociris_x7(r).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_crociris_x7(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::DeluxM618 => {
+            let mut dev = HidDevice::open(i)?;
+            let req = build_delux_m618();
+            let resp = dev
+                .transact(&req, QUERY_TIMEOUT_MS, |r| parse_delux_m618(r, i.product_id).is_some())
+                .ok_or(UNAVAILABLE)?;
+            parse_delux_m618(&resp, i.product_id).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::DeluxM800 => {
+            let flen = usize::from(i.feature_len).clamp(33, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x0c;
+            req[1] = 0x01;
+            req[2] = 0x20;
+            req[4] = 0x01;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(50));
+            let resp = ch.receive(0x0c, 300)?;
+            parse_delux_m800(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::LenovoM6xPro { is_8k } => {
+            if is_8k {
+                let mut dev = HidDevice::open(i)?;
+                let req = build_delux_m618();
+                let resp = dev
+                    .transact(&req, QUERY_TIMEOUT_MS, |r| parse_lenovo_m6x_pro(r, true).is_some())
+                    .ok_or(UNAVAILABLE)?;
+                parse_lenovo_m6x_pro(&resp, true).ok_or_else(|| UNAVAILABLE.into())
+            } else {
+                let mut ch = feature::FeatureChannel::open_with_length(i, 33)?;
+                let mut req = [0u8; 33];
+                req[0] = 0x0c;
+                req[1] = 0x01;
+                req[2] = 0x20;
+                ch.send(&req, 300)?;
+                std::thread::sleep(Duration::from_millis(100));
+                let resp = ch.receive(0x0c, 300)?;
+                parse_lenovo_m6x_pro(&resp, false).ok_or_else(|| UNAVAILABLE.into())
+            }
+        }
+        ProtoKind::NinjutsoV3 => {
+            let flen = usize::from(i.feature_len).clamp(16, 65);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x06;
+            req[1] = 0x12;
+            req[4] = 0x01;
+            ch.send(&req, 300)?;
+            for _ in 0..4 {
+                std::thread::sleep(Duration::from_millis(30));
+                if let Ok(resp) = ch.receive(0x06, 300) {
+                    if resp.len() >= 9 && resp[0] == 0x06 && resp[1] == 0x12 && (1..=100).contains(&resp[8]) {
+                        return Ok(exact_battery(resp[8], None, None));
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::XiaomiM002 { prefix } => {
+            let flen = usize::from(i.feature_len).clamp(6, 64);
+            let mut ch = feature::FeatureChannel::open_with_length(i, flen)?;
+            let mut req = vec![0u8; flen];
+            req[0] = 0x05;
+            req[1] = prefix;
+            req[2] = 0x16;
+            ch.send(&req, 300)?;
+            std::thread::sleep(Duration::from_millis(80));
+            let resp = ch.receive(0x05, 300)?;
+            parse_xiaomi_m002(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::CherryMw5500 => {
+            let mut ch = feature::FeatureChannel::open_with_length(i, 9)?;
+            let mut req = [0u8; 9];
+            req[1] = 0x82;
+            ch.send(&req, 300)?;
+            let mut dev = HidDevice::open_read_only(i)?;
+            let resp = dev.read_report(300).ok_or(UNAVAILABLE)?;
+            parse_cherry_mw5500(&resp).ok_or_else(|| UNAVAILABLE.into())
+        }
+        ProtoKind::HpEngineer1 => {
+            let mut dev = HidDevice::open(i)?;
+            let link_req = [0xb5u8, 0x01, 0, 0, 0, 0, 0, 0];
+            let lresp = dev
+                .transact(&link_req, 250, |r| {
+                    r.len() == 8 && r[0] == 0xb5 && r[1] == 0x01 && r[2] == 0x01 && r[3] == 0x38
+                        && matches!(r[4], 0x00 | 0x1f)
+                })
+                .ok_or(UNAVAILABLE)?;
+            let link_offline = lresp[4] == 0x1f;
+            let reg_req = [0xb5u8, 0x05, 0x00, 0x60, 0, 0, 0, 0];
+            if !dev.write_output(&reg_req, 200) {
+                return Err(UNAVAILABLE.into());
+            }
+            for _ in 0..24 {
+                let Some(frame) = dev.read_report(80) else { break; };
+                if let Some(parsed) = parse_hp_engineer1(&frame, link_offline) {
+                    return Ok(parsed);
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
+        ProtoKind::RawmJson { wired } => {
+            let mut dev = HidDevice::open(i)?;
+            let olen = usize::from(i.output_len).clamp(64, 65);
+            let off0 = usize::from(olen >= 65);
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let stages: &[bool] = if wired { &[false] } else { &[false, true] };
+            for &use_c0 in stages {
+                let mut req = vec![0u8; olen];
+                let mut o = off0;
+                if use_c0 {
+                    req[o] = 0xc0;
+                    o += 1;
+                }
+                req[o..o + 6].copy_from_slice(&[0x8d, 0x01, 0x0d, 0x03, 0x00, 0x00]);
+                req[o + 6..o + 14].copy_from_slice(&ts.to_le_bytes());
+                if !(dev.write_output(&req, 200) || dev.write_control_output(&req, 200)) {
+                    continue;
+                }
+                let mut accum = Vec::with_capacity(512);
+                let max_polls = if !wired && !use_c0 { 8 } else { 24 };
+                for _ in 0..max_polls {
+                    let mut poll = vec![0u8; olen];
+                    let mut po = off0;
+                    if use_c0 {
+                        poll[po] = 0xc0;
+                        po += 1;
+                    }
+                    poll[po..po + 3].copy_from_slice(&[0x84, 0x0e, 0x04]);
+                    if !(dev.write_output(&poll, 120) || dev.write_control_output(&poll, 120)) {
+                        break;
+                    }
+                    let Some(frame) = dev.read_report(60) else { continue; };
+                    accum.extend_from_slice(&frame);
+                    if let Some(parsed) = parse_rawm_json(&accum) {
+                        return Ok(parsed);
+                    }
+                    if accum.len() >= 2048 {
+                        break;
+                    }
+                }
+            }
+            Err(UNAVAILABLE.into())
+        }
     }
 }
 
@@ -3789,5 +4705,78 @@ mod tests {
             match_entry(&iface(0x38ee, 0x9999, 0xffff, 0x0002, 2, (0, 0, 65))).map(|e| e.name),
             Some("Akko / MonsGeek Wireless")
         );
+    }
+
+    #[test]
+    fn batch5_longtail_parsers_and_priority_gates_work() {
+        let mut h3 = [0u8; 16];
+        h3[0] = 0xff;
+        h3[1] = 0x12;
+        h3[3] = 0xfe;
+        h3[9] = 0x05;
+        h3[11..13].copy_from_slice(&3800u16.to_le_bytes());
+        match parse_rog_avnera_hs(&h3, 0x1963).unwrap() {
+            Parsed::Battery(b) => {
+                assert_eq!(b.estimated_percent, Some(75));
+                assert_eq!(b.charging, Some(true));
+                assert_eq!(b.voltage_mv, Some(3800));
+            }
+            Parsed::Offline => panic!("expected battery"),
+        }
+
+        assert_eq!(parse_chaos_m2(&[0x02, 0x03, 76]), Some(exact_battery(76, Some(false), None)));
+
+        let mut x7 = [0u8; 10];
+        x7[..9].copy_from_slice(&[0x55, 0x12, 0x05, 0x00, 0x01, 61, 0x00, 0x01, 0x01]);
+        assert_eq!(parse_crociris_x7(&x7), Some(exact_battery(61, Some(true), None)));
+        x7[8] = 0;
+        assert_eq!(parse_crociris_x7(&x7), Some(Parsed::Offline));
+
+        let mut m618 = [0u8; 10];
+        m618[0] = 0x04;
+        m618[3] = 0x1a;
+        m618[8] = 84;
+        m618[9] = 1;
+        assert_eq!(parse_delux_m618(&m618, 0x221d), Some(exact_battery(84, Some(true), None)));
+
+        let mut m800 = [0u8; 20];
+        m800[0] = 0x0c;
+        m800[2] = 0x20;
+        m800[18] = 55;
+        m800[19] = 1;
+        assert_eq!(parse_delux_m800(&m800), Some(exact_battery(55, Some(true), None)));
+
+        let mut m6x_pro = [0u8; 22];
+        m6x_pro[0] = 0x0c;
+        m6x_pro[18] = 73;
+        m6x_pro[19] = 0;
+        m6x_pro[21] = 1;
+        assert_eq!(parse_lenovo_m6x_pro(&m6x_pro, false), Some(exact_battery(73, Some(false), None)));
+
+        assert_eq!(
+            parse_xiaomi_m002(&[0x05, 0x00, 0x16, 0x00, 0x01, 47]),
+            Some(exact_battery(47, Some(true), None))
+        );
+
+        let mut mw = [0u8; 65];
+        mw[9] = 89;
+        mw[10] = 1;
+        assert_eq!(parse_cherry_mw5500(&mw), Some(exact_battery(89, None, None)));
+
+        assert_eq!(
+            parse_hp_engineer1(&[0xb5, 0x05, 0x20, 4, 67, 0, 1, 0], false),
+            Some(exact_battery(67, Some(true), None))
+        );
+        assert_eq!(parse_hp_engineer1(&[0xb5, 0x05, 0x20, 4, 0, 0, 0, 0], true), Some(Parsed::Offline));
+
+        let rawm_stream = b"\x00\x84{\"battery\":92,\"charging\":true}\x00";
+        assert_eq!(parse_rawm_json(rawm_stream), Some(exact_battery(92, Some(true), None)));
+
+        // CHAOS 精确 PID 必须优先于 1915 Darmoshark 通配；248A:5B2F 由 inphic_in9 保留不冲突。
+        assert_eq!(
+            match_entry(&iface(0x1915, 0x540c, 0xff0a, 0x0001, 1, (64, 64, 0))).map(|e| e.name),
+            Some("CHAOS M2 PRO")
+        );
+        assert!(match_entry(&iface(0x248a, 0x5b2f, 0xff00, 0x0001, 1, (0, 0, 33))).is_none());
     }
 }

@@ -115,9 +115,9 @@
 
 | Category | Integrated Brands &amp; Protocols |
 | :--- | :--- |
-| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, Corsair, SteelSeries, HyperX, Keychron, Glorious, WLmouse, G-Wolves, LAMZU, Hitscan, Endgame Gear, Finalmouse, NZXT, MSI, VAXEE, Cooler Master, Redragon, Zebronics, i-Rocks, Darmoshark, Waizowl, INCOTT, WOB, Valkyrie, Machenike, Lenovo Legion, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Pulsar, Scyrox, ThundeRobot, Inphic |
+| **Mice** | Logitech, Razer, Rapoo, ASUS / ROG, Corsair, SteelSeries, HyperX, Keychron, Glorious, WLmouse, G-Wolves, LAMZU, Ninjutso, Hitscan, Endgame Gear, Finalmouse, NZXT, MSI, VAXEE, Cooler Master, CHERRY, HP, Xiaomi, Redragon, Zebronics, i-Rocks, Darmoshark, Waizowl, CHAOS, RAWM, CROCIRIS, INCOTT, WOB, Valkyrie, Machenike, Lenovo Legion, VGN, VXE, ATK, MCHOSE, AULA, AJAZZ, Dareu, EWEADN, DELUX, Lingbao, HECATE, Pulsar, Scyrox, ThundeRobot, Inphic |
 | **Keyboards** | Logitech HID++, Corsair, SteelSeries, Alienware, Keychron, Akko / MonsGeek, VGN / VXE, MCHOSE, AULA, AJAZZ, ASUS / ROG, EWEADN, Veekos, CHERRY, Lofree, GANSS, LANGTU, and generic VIA / QMK wireless keyboards supporting battery queries |
-| **Headsets** | Logitech / Astro, Razer, Corsair, HyperX, SteelSeries Arctis / Nova / GameBuds, Sony INZONE / PULSE 3D, ASUS ROG Pelta, Audeze, JBL, Jabra, EPOS, Lenovo, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE, Jieli 2.4 GHz headsets |
+| **Headsets** | Logitech / Astro, Razer, Corsair, HyperX, SteelSeries Arctis / Nova / GameBuds, Sony INZONE / PULSE 3D, ASUS ROG Pelta / Strix Go 2.4 / TUF H3, Audeze, JBL, Jabra, EPOS, Lenovo, AKG, EDIFIER, MOONDROP, ATK, MCHOSE, AULA, XIBERIA, FIFINE, Jieli 2.4 GHz headsets |
 | **Controllers** | Sony DualSense / DualSense Edge / DualShock 4, Nintendo Switch Pro / Joy-Con, Valve Steam Controller 2025, NVIDIA SHIELD, Amazon Luna, SInput controllers, Beitong KP40D, 8BitDo, Flydigi, GameSir, MOJHON, ASUS / ROG, and Windows XInput controllers exposing battery status |
 | **Standard HID** | Devices exposing standard HID Battery Strength descriptors (battery only) |
 | **Bluetooth (Generic)** | Classic, dual-mode and pure BLE / GATT devices whose battery Windows exposes (verifies live connection state via OS APIs without polling device commands) |
