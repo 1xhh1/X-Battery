@@ -219,6 +219,8 @@ pub enum Act {
     SetTheme(u8),
     /// 设置页「托盘与任务栏」：切换任务栏电量条显示位置（左侧 / 右侧）。
     SetTaskbarPosition(crate::settings::TaskbarPosition),
+    /// 设置页：切换系统托盘图标样式（电量数字 / 软件本体图标）。
+    SetTrayIconStyle(crate::settings::TrayIconStyle),
     /// 设置页「通知与告警」：切换低电量提醒与任务栏标红阈值（%）。
     SetLowBatteryThreshold(u8),
     /// 设置页：备份到文件。
@@ -1303,7 +1305,7 @@ mod drag_tests {
     #[test]
     fn update_and_review_actions_work_without_a_device() {
         for action in [Act::CheckUpdate, Act::UpdateNow, Act::RestartUpdatedApp,
-            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::EnableAutoStartPrompt, Act::DismissAutoStartPrompt, Act::ToggleOnboardingAutoStart, Act::ToggleOnboardingMinimize, Act::ToggleOnboardingTaskbar, Act::SelectOnboardingTaskbarPos(crate::settings::TaskbarPosition::Right), Act::ToggleOnboardingTray, Act::ApplyOnboarding, Act::SkipOnboarding, Act::ExitToStoreUpdate, Act::ReviewStore] {
+            Act::CloseUpdateDialog, Act::CancelUpdate, Act::DismissUpdate, Act::EnableAutoStartPrompt, Act::DismissAutoStartPrompt, Act::ToggleOnboardingAutoStart, Act::ToggleOnboardingMinimize, Act::ToggleOnboardingTaskbar, Act::SelectOnboardingTaskbarPos(crate::settings::TaskbarPosition::Right), Act::ToggleOnboardingTray, Act::SetTrayIconStyle(crate::settings::TrayIconStyle::AppIcon), Act::ApplyOnboarding, Act::SkipOnboarding, Act::ExitToStoreUpdate, Act::ReviewStore] {
             assert!(!action.needs_device());
         }
     }

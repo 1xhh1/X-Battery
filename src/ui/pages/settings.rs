@@ -145,9 +145,12 @@ fn settings_general(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
 
 fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
     c.h2(p, crate::tr!("托盘与任务栏"), true);
+    let show_tray_device = d.cfg.tray_enabled
+        && d.cfg.tray_icon_style == crate::settings::TrayIconStyle::BatteryNumber;
     let rows = 2
         + usize::from(d.cfg.taskbar_widget_enabled)
-        + usize::from(d.cfg.tray_enabled);
+        + usize::from(d.cfg.tray_enabled)
+        + usize::from(show_tray_device);
     let card = c.card(p, layout::ROW_H * rows as f32);
     let mut y = card.y;
     // 托盘
@@ -219,6 +222,41 @@ fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         y += layout::ROW_H;
     }
     if d.cfg.tray_enabled {
+        let area = row_area(card, y);
+        let ctl = row_label(
+            p,
+            area,
+            crate::ui::feedback::text("托盘图标样式", "Tray icon style"),
+            Some(crate::ui::feedback::text(
+                "选择显示主设备电量数字或软件本体图标",
+                "Show primary device battery digits or the X-Battery app icon",
+            )),
+            168.0,
+        );
+        let sel = usize::from(d.cfg.tray_icon_style == crate::settings::TrayIconStyle::AppIcon);
+        segmented(
+            p,
+            ui,
+            R::new(ctl.x, ctl.cy() - 15.0, 168.0, 30.0),
+            &[
+                crate::ui::feedback::text("电量数字", "Battery"),
+                crate::ui::feedback::text("软件图标", "App icon"),
+            ],
+            sel,
+            |i| {
+                Act::SetTrayIconStyle(if i == 0 {
+                    crate::settings::TrayIconStyle::BatteryNumber
+                } else {
+                    crate::settings::TrayIconStyle::AppIcon
+                })
+            },
+        );
+        if show_tray_device {
+            row_rule(p, card, area);
+        }
+        y += layout::ROW_H;
+    }
+    if show_tray_device {
         let area = row_area(card, y);
         let ctl = row_label(
             p,

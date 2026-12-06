@@ -159,8 +159,9 @@ impl TrayCtl {
                     }
                 });
             let signature = format!(
-                "{:?}:{pref:?}:{content:?}:{}:{}:{tip}",
+                "{:?}:{pref:?}:{content:?}:{:?}:{}:{}:{tip}",
                 reading,
+                cfg.tray_icon_style,
                 crate::tray_icon::icon_size(),
                 crate::autostart::system_uses_light_theme()
             );
@@ -170,7 +171,17 @@ impl TrayCtl {
             {
                 continue;
             }
-            let icon = if let Some(r) = reading {
+            let app_icon = || {
+                let h = win32::load_app_icon(crate::tray_icon::icon_size());
+                if h.is_null() {
+                    crate::tray_icon::render_unknown()
+                } else {
+                    Some(h)
+                }
+            };
+            let icon = if cfg.tray_icon_style == crate::settings::TrayIconStyle::AppIcon {
+                app_icon()
+            } else if let Some(r) = reading {
                 crate::tray_icon::render_device(
                     r.display_percent(),
                     r.is_charging(),
@@ -180,12 +191,7 @@ impl TrayCtl {
             } else if cfg.tray_device.is_some() && !readings.is_empty() {
                 crate::tray_icon::render_device(None, false, pref.kind, content)
             } else {
-                let h = win32::load_app_icon(32);
-                if h.is_null() {
-                    crate::tray_icon::render_unknown()
-                } else {
-                    Some(h)
-                }
+                app_icon()
             };
             let Some(icon) = icon else { continue };
             if let Some(entry) = entries.first_mut() {

@@ -17,6 +17,7 @@ const CLASS_NAME: &str = "RBatteryTaskbarStrip";
 const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
 const WS_EX_LAYOUTRTL: u32 = 0x0040_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_LAYERED: u32 = 0x0008_0000;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
@@ -118,6 +119,7 @@ struct TrackMouseEventInfo {
 }
 
 type WndProc = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
+type EnumWndProc = unsafe extern "system" fn(Handle, isize) -> i32;
 
 #[repr(C)]
 struct WndClassExW {
@@ -204,6 +206,10 @@ extern "system" {
     fn GetWindowThreadProcessId(hwnd: Handle, process_id: *mut u32) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn IsWindowVisible(hwnd: Handle) -> i32;
+    fn IsIconic(hwnd: Handle) -> i32;
+    fn EnumChildWindows(parent: Handle, callback: EnumWndProc, lparam: isize) -> i32;
+    fn EnumWindows(callback: EnumWndProc, lparam: isize) -> i32;
+    fn GetClassNameW(hwnd: Handle, out: *mut u16, max_count: i32) -> i32;
     fn GetDpiForWindow(hwnd: Handle) -> u32;
     fn PostMessageW(hwnd: Handle, msg: u32, wp: usize, lp: isize) -> i32;
     fn TrackMouseEvent(event: *mut TrackMouseEventInfo) -> i32;
@@ -632,11 +638,20 @@ impl TaskbarWidget {
         let measured = &layout.as_ref().unwrap().3;
         let position = self.position.get();
         let available_width = strip_available_width(bar, tray_rect, scale, position);
-        let visible = measured.visible_count(available_width);
-        if visible == 0 {
+        let max_visible = measured.visible_count(available_width);
+        if max_visible == 0 {
             self.request_hide(hwnd, was_visible);
             return;
         }
+        let obstacles = collect_taskbar_obstacles(taskbar, hwnd, bar, tray_rect);
+        let Some((visible, x)) = (1..=max_visible).rev().find_map(|count| {
+            let candidate_w = measured.width(count);
+            place_strip(bar, tray_rect, candidate_w, scale, position, &obstacles)
+                .map(|origin_x| (count, origin_x))
+        }) else {
+            self.request_hide(hwnd, was_visible);
+            return;
+        };
         let height = bar.bottom - bar.top;
         let hovered = HOVERED.load(Ordering::Acquire) != 0;
         let render_key = (visible, height, hovered);
@@ -661,7 +676,6 @@ impl TaskbarWidget {
             }
             size
         };
-        let x = strip_origin_x(bar, tray_rect, width, scale, position);
         let y = bar.top + (bar.bottom - bar.top - height) / 2;
         let current_pos = (x, y);
         let desired = Rect::new(x, y, x + width, y + height);
@@ -867,6 +881,239 @@ fn strip_origin_x(
     match position {
         crate::settings::TaskbarPosition::Right => tray.left - width - margin,
         crate::settings::TaskbarPosition::Left => bar.left + left_margin,
+    }
+}
+
+/// 判断窗口类名是否属于 Windows 原生任务栏骨架/容器控件（不应视作第三方贴图障碍）。
+fn is_builtin_taskbar_child_class(class_name: &str) -> bool {
+    matches!(
+        class_name.to_ascii_lowercase().as_str(),
+        "shell_traywnd"
+            | "traynotifywnd"
+            | "trayclockwclass"
+            | "trayshowdesktopbuttonwclass"
+            | "rebarwindow32"
+            | "mstaskswwclass"
+            | "mstasklistwclass"
+            | "toolbarwindow32"
+            | "start"
+            | "button"
+            | "traybutton"
+            | "trayinputindicatorwclass"
+            | "inputindicatorbutton"
+            | "clockbutton"
+            | "syspager"
+            | "windows.ui.composition.desktopwindowcontentbridge"
+            | "windows.ui.input.inputsite.windowclass"
+            | "desktopwindowxamlsource"
+            | "taskbarframe"
+            | "cicerouiwndframe"
+            | "tooltips_class32"
+    )
+}
+
+/// 判断顶层窗口类名是否属于 Windows 系统壳或输入法浮层（不视作第三方贴图障碍）。
+fn is_builtin_toplevel_class(class_name: &str) -> bool {
+    matches!(
+        class_name.to_ascii_lowercase().as_str(),
+        "shell_traywnd"
+            | "shell_secondarytraywnd"
+            | "notifyiconoverflowwindow"
+            | "toplevelforoverflowxamlisland"
+            | "toplevelwindowforoverflowxamlisland"
+            | "xaml_windowedpopupclass"
+            | "progman"
+            | "workerw"
+            | "edgeuiinputtopwndclass"
+            | "tooltips_class32"
+            | "ime"
+            | "msctfime ui"
+            | "windows.ui.core.corewindow"
+            | "applicationframewindow"
+    )
+}
+
+/// 判断候选矩形是否符合任务栏带内的第三方挂件/贴图几何特征。
+///
+/// 过滤掉过窄的装饰线、超过任务栏 45% 宽度的全宽容器，以及完全落在系统通知区内的控件。
+fn is_obstacle_rect(rect: Rect, bar: Rect, tray: Rect) -> bool {
+    let bar_w = bar.right - bar.left;
+    let bar_h = bar.bottom - bar.top;
+    let w = rect.right - rect.left;
+    let h = rect.bottom - rect.top;
+    if bar_w <= 0 || bar_h <= 0 || w < 8 || h < 8 {
+        return false;
+    }
+    if w > (bar_w * 45) / 100 {
+        return false;
+    }
+    let overlap_y = rect.bottom.min(bar.bottom) - rect.top.max(bar.top);
+    if overlap_y < (bar_h / 3).max(8) {
+        return false;
+    }
+    rect.left < tray.left && rect.right > bar.left
+}
+
+/// 判断顶层悬浮窗口是否属于紧贴在任务栏带上的窄条挂件/贴图。
+fn is_floating_taskbar_widget(rect: Rect, ex_style: u32, bar: Rect, tray: Rect) -> bool {
+    if ex_style & (WS_EX_TOPMOST | WS_EX_TOOLWINDOW) == 0 {
+        return false;
+    }
+    let bar_h = bar.bottom - bar.top;
+    let h = rect.bottom - rect.top;
+    if h > bar_h + 16 || rect.top < bar.top - 12 || rect.bottom > bar.bottom + 12 {
+        return false;
+    }
+    is_obstacle_rect(rect, bar, tray)
+}
+
+fn window_class_name(hwnd: Handle) -> String {
+    let mut buf = [0u16; 128];
+    let len = unsafe { GetClassNameW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..len as usize])
+}
+
+/// 枚举任务栏内嵌入的第三方子窗口与悬浮在任务栏带上的第三方挂件/贴图。
+fn collect_taskbar_obstacles(taskbar: Handle, self_hwnd: Handle, bar: Rect, tray: Rect) -> Vec<Rect> {
+    struct Collector {
+        self_hwnd: Handle,
+        self_pid: u32,
+        bar: Rect,
+        tray: Rect,
+        obstacles: Vec<Rect>,
+    }
+
+    unsafe extern "system" fn enum_child_proc(hwnd: Handle, lparam: isize) -> i32 {
+        let ctx = unsafe { &mut *(lparam as *mut Collector) };
+        if hwnd == ctx.self_hwnd || unsafe { IsWindowVisible(hwnd) } == 0 {
+            return 1;
+        }
+        let mut rect = Rect::default();
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return 1;
+        }
+        if !is_obstacle_rect(rect, ctx.bar, ctx.tray) {
+            return 1;
+        }
+        let class = window_class_name(hwnd);
+        if class.is_empty() || is_builtin_taskbar_child_class(&class) {
+            return 1;
+        }
+        ctx.obstacles.push(rect);
+        1
+    }
+
+    unsafe extern "system" fn enum_top_proc(hwnd: Handle, lparam: isize) -> i32 {
+        let ctx = unsafe { &mut *(lparam as *mut Collector) };
+        if hwnd == ctx.self_hwnd
+            || unsafe { IsWindowVisible(hwnd) } == 0
+            || unsafe { IsIconic(hwnd) } != 0
+        {
+            return 1;
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid == ctx.self_pid {
+            return 1;
+        }
+        let mut rect = Rect::default();
+        if unsafe { GetWindowRect(hwnd, &mut rect) } == 0 {
+            return 1;
+        }
+        let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
+        if !is_floating_taskbar_widget(rect, ex_style, ctx.bar, ctx.tray) {
+            return 1;
+        }
+        let class = window_class_name(hwnd);
+        if class.is_empty() || is_builtin_toplevel_class(&class) {
+            return 1;
+        }
+        ctx.obstacles.push(rect);
+        1
+    }
+
+    let mut collector = Collector {
+        self_hwnd,
+        self_pid: unsafe { GetCurrentProcessId() },
+        bar,
+        tray,
+        obstacles: Vec::new(),
+    };
+    let ptr = (&mut collector as *mut Collector) as isize;
+    unsafe {
+        EnumChildWindows(taskbar, enum_child_proc, ptr);
+        EnumWindows(enum_top_proc, ptr);
+    }
+    collector.obstacles
+}
+
+/// 在考虑第三方任务栏挂件/贴图的前提下，计算不重叠的任务栏电量条水平起点 `x`。
+///
+/// 无障碍物时退化为原有的 `strip_origin_x`；若与任意障碍物相交则按停靠方向迭代顺移，
+/// 若避让后剩余宽度不足以容纳 `width` 返回 `None`（由调用方自动缩减显示设备数）。
+fn place_strip(
+    bar: Rect,
+    tray: Rect,
+    width: i32,
+    scale: f32,
+    position: crate::settings::TaskbarPosition,
+    obstacles: &[Rect],
+) -> Option<i32> {
+    if width <= 0 {
+        return None;
+    }
+    let margin = (scale * 2.0).round() as i32;
+    let left_margin = (scale * 10.0).round() as i32;
+    let gap = (scale * 4.0).round().max(2.0) as i32;
+    let max_right = tray.left - margin;
+    let max_iters = obstacles.len() + 1;
+
+    match position {
+        crate::settings::TaskbarPosition::Right => {
+            let min_x = bar.left + margin;
+            let mut x = strip_origin_x(bar, tray, width, scale, position);
+            for _ in 0..max_iters {
+                if x < min_x {
+                    return None;
+                }
+                let right = x + width;
+                let blocking_left = obstacles
+                    .iter()
+                    .filter(|obs| obs.right > x && obs.left < right)
+                    .map(|obs| obs.left)
+                    .min();
+                let Some(obs_left) = blocking_left else {
+                    return Some(x);
+                };
+                x = obs_left - gap - width;
+            }
+            None
+        }
+        crate::settings::TaskbarPosition::Left => {
+            let mut x = strip_origin_x(bar, tray, width, scale, position);
+            if x < bar.left + left_margin {
+                x = bar.left + left_margin;
+            }
+            for _ in 0..max_iters {
+                let right = x + width;
+                if right > max_right {
+                    return None;
+                }
+                let blocking_right = obstacles
+                    .iter()
+                    .filter(|obs| obs.left < right && obs.right > x)
+                    .map(|obs| obs.right)
+                    .max();
+                let Some(obs_right) = blocking_right else {
+                    return Some(x);
+                };
+                x = obs_right + gap;
+            }
+            None
+        }
     }
 }
 
@@ -1112,4 +1359,64 @@ mod tests {
         assert!(!horizontal_taskbar_exposed(bar, Rect::default(), monitor));
     }
 
+    #[test]
+    fn strip_placement_avoids_third_party_taskbar_widgets_and_overlays() {
+        use crate::settings::TaskbarPosition;
+        let bar = Rect::new(0, 1032, 1920, 1080);
+        let tray = Rect::new(1680, 1032, 1920, 1080);
+
+        // 无障碍物时与原逻辑保持一致。
+        assert_eq!(
+            place_strip(bar, tray, 120, 1.0, TaskbarPosition::Right, &[]),
+            Some(1680 - 120 - 2)
+        );
+        assert_eq!(
+            place_strip(bar, tray, 120, 1.0, TaskbarPosition::Left, &[]),
+            Some(10)
+        );
+
+        // 通知区紧左侧存在第三方网速条（如 TrafficMonitor）与贴图时，连续向左避让且留出间距。
+        let traffic_monitor = Rect::new(1520, 1034, 1676, 1078);
+        let sticker = Rect::new(1410, 1034, 1510, 1078);
+        assert_eq!(
+            place_strip(bar, tray, 120, 1.0, TaskbarPosition::Right, &[traffic_monitor]),
+            Some(1520 - 4 - 120)
+        );
+        assert_eq!(
+            place_strip(
+                bar,
+                tray,
+                120,
+                1.0,
+                TaskbarPosition::Right,
+                &[traffic_monitor, sticker]
+            ),
+            Some(1410 - 4 - 120)
+        );
+
+        // 靠左停靠时，左侧存在贴图/小组件会自动向右顺移。
+        let left_widget = Rect::new(0, 1034, 150, 1078);
+        assert_eq!(
+            place_strip(bar, tray, 120, 1.0, TaskbarPosition::Left, &[left_widget]),
+            Some(150 + 4)
+        );
+
+        // 障碍物过滤：全宽容器（Win11 XAML 宿主）与普通应用高窗口不被误判为贴图障碍。
+        let xaml_full_width = Rect::new(0, 1032, 1920, 1080);
+        assert!(!is_obstacle_rect(xaml_full_width, bar, tray));
+        let normal_app = Rect::new(1400, 200, 1650, 1078);
+        assert!(!is_floating_taskbar_widget(normal_app, WS_EX_TOPMOST, bar, tray));
+        assert!(is_floating_taskbar_widget(traffic_monitor, WS_EX_TOPMOST, bar, tray));
+        assert!(!is_floating_taskbar_widget(traffic_monitor, 0, bar, tray));
+        assert!(is_builtin_taskbar_child_class("Windows.UI.Composition.DesktopWindowContentBridge"));
+        assert!(!is_builtin_taskbar_child_class("TrafficMonitorTaskbarWnd"));
+
+        // 避让后空间不足时返回 None，以便调用方自动缩减显示设备数。
+        let near_left = Rect::new(0, 1034, 100, 1078);
+        let wide_block = Rect::new(120, 1034, 1676, 1078);
+        assert_eq!(
+            place_strip(bar, tray, 120, 1.0, TaskbarPosition::Right, &[near_left, wide_block]),
+            None
+        );
+    }
 }

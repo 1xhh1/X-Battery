@@ -275,6 +275,35 @@ pub(super) fn handle_act(a: Act, env: &UiEnv) {
             env.canvas.repaint_now();
         }
 
+        Act::SetTrayIconStyle(style) => {
+            if env.set_cfg(|c| c.tray_icon_style = style).is_err() {
+                return;
+            }
+            if style == crate::settings::TrayIconStyle::AppIcon {
+                env.canvas.with_ui_mut(|u| {
+                    if u.open_drop() == Some(Drop::TrayDevice) {
+                        u.set_open_drop(None);
+                    }
+                });
+            }
+            let (readings, cfg) = {
+                let s = lock_shared(env.shared);
+                (s.readings.clone(), s.cfg.clone())
+            };
+            env.tray.sync(&readings, &cfg);
+            env.say(match style {
+                crate::settings::TrayIconStyle::BatteryNumber => crate::ui::feedback::text(
+                    "✔ 托盘图标已切换为电量数字",
+                    "✔ Tray icon switched to battery digits",
+                ),
+                crate::settings::TrayIconStyle::AppIcon => crate::ui::feedback::text(
+                    "✔ 托盘图标已切换为软件图标",
+                    "✔ Tray icon switched to app icon",
+                ),
+            });
+            env.canvas.repaint_now();
+        }
+
         Act::SetLowBatteryThreshold(pct) => {
             let clamped = pct.clamp(5, 50);
             if env.set_cfg(|c| c.low_battery_threshold = clamped).is_err() {

@@ -31,6 +31,31 @@ impl TaskbarPosition {
     }
 }
 
+/// 系统托盘图标显示样式：实时电量数字或 X-Battery 软件本体图标。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TrayIconStyle {
+    #[default]
+    BatteryNumber,
+    AppIcon,
+}
+
+impl TrayIconStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BatteryNumber => "battery",
+            Self::AppIcon => "app",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "battery" | "number" => Some(Self::BatteryNumber),
+            "app" | "logo" => Some(Self::AppIcon),
+            _ => None,
+        }
+    }
+}
+
 /// 全部可配置项。加新项时记得同时改 [`Settings::default`] 和 [`Settings::parse`]。
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -54,6 +79,8 @@ pub struct Settings {
     pub refresh_interval_sec: u64,
     /// 是否启用托盘图标。
     pub tray_enabled: bool,
+    /// 系统托盘图标样式：显示设备电量数字或软件本体图标。
+    pub tray_icon_style: TrayIconStyle,
     /// 在任务栏显示电量条。
     pub taskbar_widget_enabled: bool,
     /// 任务栏电量条显示位置：默认右侧（通知区域左侧），可选左侧。
@@ -97,6 +124,7 @@ impl Default for Settings {
             // 撞上超时（一次 MISS 要等满 1200ms），所以默认 60 秒。
             refresh_interval_sec: 60,
             tray_enabled: false,
+            tray_icon_style: TrayIconStyle::BatteryNumber,
             taskbar_widget_enabled: true,
             taskbar_widget_position: TaskbarPosition::Right,
             notify_low_battery: true,
@@ -179,6 +207,12 @@ impl Settings {
                     None => {
                         warnings.push(format!("tray_enabled={v} 不是布尔值（true/false），已忽略"))
                     }
+                },
+                "tray_icon_style" => match TrayIconStyle::parse(v) {
+                    Some(style) => s.tray_icon_style = style,
+                    None => warnings.push(format!(
+                        "tray_icon_style={v} 只认 battery/app，已忽略"
+                    )),
                 },
                 "taskbar_widget_enabled" => match parse_bool(v) {
                     Some(b) => s.taskbar_widget_enabled = b,
@@ -331,7 +365,12 @@ impl Settings {
         s.push_str("# 程序应显示「休眠中」而不是报错 —— 动一下鼠标就能唤醒。\n");
         s.push_str(&format!("refresh_interval_sec={}\n\n", self.refresh_interval_sec));
         s.push_str("# 是否启用托盘图标（true/false）。\n");
-        s.push_str(&format!("tray_enabled={}\n\n", self.tray_enabled));
+        s.push_str(&format!("tray_enabled={}\n", self.tray_enabled));
+        s.push_str("# 系统托盘图标样式：battery=设备电量数字，app=软件本体图标。\n");
+        s.push_str(&format!(
+            "tray_icon_style={}\n\n",
+            self.tray_icon_style.as_str()
+        ));
         s.push_str("# 是否在任务栏显示电量条（true/false）。\n");
         s.push_str(&format!(
             "taskbar_widget_enabled={}\n",
@@ -805,5 +844,19 @@ mod preset_tests {
         let (reloaded_done, warnings) = Settings::parse_collect(&done.to_text());
         assert!(warnings.is_empty());
         assert!(reloaded_done.onboarding_completed);
+    }
+
+    #[test]
+    fn tray_icon_style_setting_roundtrip_and_fallback() {
+        let mut cfg = Settings::default();
+        assert_eq!(cfg.tray_icon_style, TrayIconStyle::BatteryNumber);
+        cfg.tray_icon_style = TrayIconStyle::AppIcon;
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert_eq!(loaded.tray_icon_style, TrayIconStyle::AppIcon);
+
+        let (fallback, warnings) = Settings::parse_collect("tray_icon_style=unknown");
+        assert_eq!(fallback.tray_icon_style, TrayIconStyle::BatteryNumber);
+        assert_eq!(warnings.len(), 1);
     }
 }
