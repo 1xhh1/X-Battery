@@ -43,6 +43,17 @@ impl Descriptor {
         collect_ids(button_count, value_count, |buttons, count| self.report_cap_ids(kind, buttons, count))
     }
 
+    /// 返回 Input / Output / Feature 三个方向已去重排序的 Report ID 摘要。
+    pub fn report_id_summary(&self) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let collect = |kind: u32| {
+            let mut ids = self.report_ids(kind).unwrap_or_default();
+            ids.sort_unstable();
+            ids.dedup();
+            ids
+        };
+        (collect(0), collect(1), collect(2))
+    }
+
     fn report_cap_ids(&self, kind: u32, buttons: bool, count: u16) -> Option<Vec<u8>> {
         let mut returned = count;
         if buttons {
@@ -296,6 +307,202 @@ fn feature_byte_report_lengths(
     (sizes.values().copied().max() == Some(maximum)).then_some(sizes)
 }
 
+/// 单条 HID 探测记录（纯只读描述符摘要，不包含序列号与完整设备路径）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HidProbeItem {
+    vendor_id: u16,
+    product_id: u16,
+    product: String,
+    mi: Option<String>,
+    col: Option<String>,
+    usage_page: u16,
+    usage: u16,
+    input_len: u16,
+    output_len: u16,
+    feature_len: u16,
+    report_ids: Option<(Vec<u8>, Vec<u8>, Vec<u8>)>,
+}
+
+/// 被系统跳过（常见原因：厂商软件独占或权限不足）的脱敏接口记录。
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HidProbeSkipped {
+    vendor_id: Option<u16>,
+    product_id: Option<u16>,
+    mi: Option<String>,
+    col: Option<String>,
+    reason: String,
+}
+
+/// 纯只读探测当前接入的 HID 接口与报告描述符摘要（零写包，供开发与 AI 外设适配排查）。
+pub(super) fn hid_probe(
+    vid_filter: Option<u16>,
+    pid_filter: Option<u16>,
+    vendor_only: bool,
+) -> Result<String, String> {
+    let api = HidApi::load()?;
+    let report = crate::hid::enumerate_all_report(&api)?;
+    let mut items = Vec::new();
+    for iface in &report.interfaces {
+        if vid_filter.is_some_and(|v| iface.vendor_id != v) {
+            continue;
+        }
+        if pid_filter.is_some_and(|p| iface.product_id != p) {
+            continue;
+        }
+        if vendor_only && iface.usage_page < 0xff00 {
+            continue;
+        }
+        let report_ids = Descriptor::open(&api, iface).map(|d| d.report_id_summary());
+        items.push(HidProbeItem {
+            vendor_id: iface.vendor_id,
+            product_id: iface.product_id,
+            product: iface.product.trim().to_string(),
+            mi: extract_path_token(&iface.path, "mi_"),
+            col: extract_path_token(&iface.path, "col"),
+            usage_page: iface.usage_page,
+            usage: iface.usage,
+            input_len: iface.input_len,
+            output_len: iface.output_len,
+            feature_len: iface.feature_len,
+            report_ids,
+        });
+    }
+    let skipped: Vec<HidProbeSkipped> = report
+        .skipped
+        .iter()
+        .filter_map(|s| {
+            let (vid, pid) = crate::hid::path_ids(&s.path);
+            if vid_filter.is_some_and(|v| vid != Some(v)) {
+                return None;
+            }
+            if pid_filter.is_some_and(|p| pid != Some(p)) {
+                return None;
+            }
+            Some(HidProbeSkipped {
+                vendor_id: vid,
+                product_id: pid,
+                mi: extract_path_token(&s.path, "mi_"),
+                col: extract_path_token(&s.path, "col"),
+                reason: s.reason.clone(),
+            })
+        })
+        .collect();
+    Ok(format_hid_probe(&mut items, &skipped))
+}
+
+fn extract_path_token(path: &str, prefix: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    for seg in lower.split(['#', '&', '\\']) {
+        if let Some(rest) = seg.strip_prefix(prefix) {
+            if !rest.is_empty() && rest.len() <= 4 && rest.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Some(rest.to_ascii_uppercase());
+            }
+        }
+    }
+    None
+}
+
+fn format_id_list(ids: &[u8]) -> String {
+    use core::fmt::Write;
+    let mut out = String::from("[");
+    for (i, id) in ids.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{id:02X}");
+    }
+    out.push(']');
+    out
+}
+
+fn format_hid_probe(items: &mut [HidProbeItem], skipped: &[HidProbeSkipped]) -> String {
+    use core::fmt::Write;
+    items.sort_by(|a, b| {
+        (
+            a.vendor_id,
+            a.product_id,
+            a.mi.as_deref().unwrap_or(""),
+            a.col.as_deref().unwrap_or(""),
+            a.usage_page,
+            a.usage,
+            a.input_len,
+            a.output_len,
+            a.feature_len,
+        )
+            .cmp(&(
+                b.vendor_id,
+                b.product_id,
+                b.mi.as_deref().unwrap_or(""),
+                b.col.as_deref().unwrap_or(""),
+                b.usage_page,
+                b.usage,
+                b.input_len,
+                b.output_len,
+                b.feature_len,
+            ))
+    });
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "# X-Battery HID Probe (read-only descriptor dump, zero packets sent)"
+    );
+    let _ = writeln!(
+        out,
+        "# Matched interfaces: {} (skipped: {})",
+        items.len(),
+        skipped.len()
+    );
+
+    let mut current_pair: Option<(u16, u16)> = None;
+    for item in items.iter() {
+        let pair = (item.vendor_id, item.product_id);
+        if current_pair != Some(pair) {
+            current_pair = Some(pair);
+            let name = if item.product.is_empty() {
+                "<unnamed>"
+            } else {
+                &item.product
+            };
+            let _ = writeln!(out, "\n[{:04X}:{:04X}] \"{}\"", pair.0, pair.1, name);
+        }
+        let mi = item.mi.as_deref().unwrap_or("--");
+        let col = item.col.as_deref().unwrap_or("--");
+        let ids_str = match &item.report_ids {
+            Some((in_ids, out_ids, feat_ids)) => format!(
+                "in_ids={} out_ids={} feat_ids={}",
+                format_id_list(in_ids),
+                format_id_list(out_ids),
+                format_id_list(feat_ids)
+            ),
+            None => "ids=unavailable".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "  - MI={} Col={} UP={:04X}:{:04X} len(in={}, out={}, feat={}) {}",
+            mi, col, item.usage_page, item.usage, item.input_len, item.output_len, item.feature_len, ids_str
+        );
+    }
+
+    if !skipped.is_empty() {
+        let _ = writeln!(out, "\n# Skipped interfaces (may be exclusively held by vendor software):");
+        for s in skipped {
+            let vid_s = s.vendor_id.map_or_else(|| "????".into(), |v| format!("{v:04X}"));
+            let pid_s = s.product_id.map_or_else(|| "????".into(), |p| format!("{p:04X}"));
+            let _ = writeln!(
+                out,
+                "  - [{}:{}] MI={} Col={} reason={}",
+                vid_s,
+                pid_s,
+                s.mi.as_deref().unwrap_or("--"),
+                s.col.as_deref().unwrap_or("--"),
+                s.reason
+            );
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,5 +680,66 @@ mod tests {
         assert_eq!(single_byte_report_id(&[input], 64), None);
         output.BitSize = 1;
         assert_eq!(single_byte_report_id(&[output], 64), None);
+    }
+
+    #[test]
+    fn hid_probe_formats_grouped_descriptors_and_skipped_entries() {
+        assert_eq!(
+            extract_path_token(
+                r"\\?\hid#vid_1532&pid_00b4&mi_01&col03#7&123456&0&0002#{4d1e55b2}",
+                "mi_"
+            ),
+            Some("01".into())
+        );
+        assert_eq!(
+            extract_path_token(
+                r"\\?\hid#vid_1532&pid_00b4&mi_01&col03#7&123456&0&0002#{4d1e55b2}",
+                "col"
+            ),
+            Some("03".into())
+        );
+
+        let mut items = vec![
+            HidProbeItem {
+                vendor_id: 0x1532,
+                product_id: 0x00b4,
+                product: "Razer Naga V2".into(),
+                mi: Some("00".into()),
+                col: Some("02".into()),
+                usage_page: 0xff00,
+                usage: 0x0001,
+                input_len: 91,
+                output_len: 91,
+                feature_len: 91,
+                report_ids: Some((vec![0], vec![0], vec![0, 5])),
+            },
+            HidProbeItem {
+                vendor_id: 0x0b05,
+                product_id: 0x1963,
+                product: String::new(),
+                mi: None,
+                col: None,
+                usage_page: 0xff01,
+                usage: 0x0001,
+                input_len: 65,
+                output_len: 65,
+                feature_len: 0,
+                report_ids: None,
+            },
+        ];
+        let skipped = vec![HidProbeSkipped {
+            vendor_id: Some(0x1038),
+            product_id: Some(0x1830),
+            mi: Some("03".into()),
+            col: Some("01".into()),
+            reason: "access denied".into(),
+        }];
+        let report = format_hid_probe(&mut items, &skipped);
+        assert!(report.contains("# Matched interfaces: 2 (skipped: 1)"));
+        assert!(report.contains("[0B05:1963] \"<unnamed>\""));
+        assert!(report.contains("ids=unavailable"));
+        assert!(report.contains("[1532:00B4] \"Razer Naga V2\""));
+        assert!(report.contains("UP=FF00:0001 len(in=91, out=91, feat=91) in_ids=[00] out_ids=[00] feat_ids=[00,05]"));
+        assert!(report.contains("[1038:1830] MI=03 Col=01 reason=access denied"));
     }
 }

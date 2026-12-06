@@ -124,6 +124,14 @@
 
 > **Full references**: [Multi-brand compatibility](COMPATIBILITY.en.md) · [Protocol research](PROTOCOLS.en.md) · [Rapoo nRF54L catalogue (Chinese)](RAPOO_MODELS.md) · [ASUS / ROG catalogue](ROG_MODELS.en.md)
 
+### Peripheral not listed yet? Adapt it with an AI Agent
+
+X-Battery ships a read-only HID descriptor probe (`x-battery.exe hid-probe`) and a dedicated Agent skill ([`.agents/skills/adapt-peripheral/SKILL.md`](../.agents/skills/adapt-peripheral/SKILL.md)). Copy the prompt below into any coding agent (Claude Code, Codex, Cursor, Antigravity, etc.), fill in your device model and connection mode, and open a PR once verified on hardware:
+
+```text
+Help me add support for my peripheral to the open-source project https://github.com/youmikk/X-Battery: [Brand + Model] (Connection: 2.4G / Wired / Bluetooth). Clone the repo and strictly follow .agents/skills/adapt-peripheral/SKILL.md: build and run `x-battery.exe hid-probe` and `x-battery.exe devices` to inspect my connected device, check for conflicts with existing backends, gather verified protocol evidence (official driver inspection / WebHID source / GPL-3.0-compatible references / packet capture), implement the adapter (prefer `readonly_table.rs` for read-only battery), add unit tests and update compatibility docs, then verify with `cargo clippy`, `tools/build-release.ps1`, and real hardware testing (battery level, charging, sleep/wake reconnect, hot-plug).
+```
+
 ---
 
 ## Download &amp; Getting Started
