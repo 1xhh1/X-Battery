@@ -141,10 +141,10 @@
 2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Left-click any device to expand its inline controls/drawer, or right-click to jump straight to Device Details.
 3. **Customize**: Rename devices, override icons, toggle taskbar visibility and set per-device low-battery thresholds in device details; adjust taskbar side (Left / Right), global low-battery threshold, full-charge alerts, theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
 
-### Latest Release `v1.5.7`
+### Latest Release `v1.5.8`
 
-- Add a single-page first-run setup dialog for launch at startup, minimize to background on close, taskbar strip side (left/right), and system tray icon, plus quick tips for the tray panel, DPI/polling switching, and right-click jump to Device Details.
-- Keep upgraded users undisturbed without showing the setup dialog while offering a dismissible startup prompt on Home when startup is disabled, and improve animation recovery after window resizing. See the [full changelog](../CHANGELOG.md).
+- Add a system tray icon style switch to choose between live primary battery digits and the X-Battery app icon.
+- Improve taskbar battery strip placement to automatically avoid overlapping third-party taskbar widgets, overlays, and floating monitors. See the [full changelog](../CHANGELOG.md).
 
 <a id="requirements"></a>
 

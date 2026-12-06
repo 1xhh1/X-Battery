@@ -1,6 +1,4 @@
-1.5.7
+1.5.8
 
-- Add a single-page first-run setup dialog to configure launch at startup, minimize to background on close, taskbar battery strip placement, and system tray numeric icon.
-- Include quick usage tips in first-run setup covering the taskbar and tray quick panel, inline DPI and polling rate controls, and right-clicking a device row to open Device Details.
-- Keep existing users undisturbed on upgrade without showing the setup dialog, while offering a dismissible startup prompt on Home if launch at startup is off.
-- Improve UI animation recovery reliability after window resizing.
+- Add a system tray icon style option to switch between live battery digits and the X-Battery app icon.
+- Improve taskbar battery strip placement to automatically avoid overlapping third-party taskbar widgets, overlays, and floating monitors.
