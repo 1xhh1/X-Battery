@@ -1,5 +1,6 @@
-1.5.11
+1.5.12
 
+- Fix an issue where opening the main window could become unresponsive and freeze the taskbar.
 - Add automatic update check and update notification toggles in Settings > General, with direct Update now and Later notification actions.
 - Improve Microsoft Store update restart behavior to preserve whether the main window was open or hidden in the background before updating.
 - Add developer feedback reply notifications and unread indicator dots, with direct jump to the feedback thread from notifications.

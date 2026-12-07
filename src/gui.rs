@@ -1642,6 +1642,143 @@ fn lock_shared(s: &Arc<Mutex<Shared>>) -> std::sync::MutexGuard<'_, Shared> {
     }
 }
 
+/// 主窗口每帧绘制所需的共享状态快照。
+///
+/// 统一在单次 `lock_shared` 内拷完所需字段并立即释放锁，避免在 `Data` 结构体字面量中
+/// 出现多个临时 `MutexGuard` 导致主线程自死锁，也不在绘制期间持锁阻塞后台线程。
+struct PaintSnapshot {
+    state: Option<proto::State>,
+    ident: Option<proto::Identity>,
+    link_mode: String,
+    cfg: Settings,
+    autostart_text: String,
+    autostart_on: bool,
+    autostart_state: crate::autostart::AutoStartState,
+    err_text: String,
+    readings: Vec<crate::device::DeviceReading>,
+    record: Option<DeviceSnapshot>,
+    history: crate::history::HistoryView,
+    discovery_pending: bool,
+    feedback_unread: usize,
+}
+
+fn capture_paint_snapshot(shared: &Arc<Mutex<Shared>>, ui: &mut crate::ui::widget::Ui) -> PaintSnapshot {
+    let (
+        mut state,
+        mut ident,
+        mut link_mode,
+        cfg,
+        autostart_text,
+        autostart_on,
+        autostart_state,
+        mut err_text,
+        readings,
+        record,
+        history,
+        discovery_pending,
+        feedback_unread,
+        basic_busy,
+    ) = {
+        let mut s = lock_shared(shared);
+        if let Some(key) = ui.selected_device.as_ref().and_then(|k| s.key_aliases.get(k)) {
+            if s.devices.contains_key(key) {
+                ui.selected_device = Some(key.clone());
+            }
+        }
+        let readings = s.readings.clone();
+        ui.sync_devices(&readings);
+        s.active_key = ui.selected_device.clone();
+        s.detail_key = matches!(ui.page, Page::Perf | Page::Light | Page::Keys)
+            .then(|| ui.selected_device.clone())
+            .flatten();
+        let now = std::time::Instant::now();
+        for reading in readings.iter().filter(|reading| {
+            ui.page == crate::ui::widget::Page::Home
+                || ui.selected_device.as_ref() == Some(&reading.key)
+        }) {
+            record_reading_diagnostic(
+                crate::diagnostics::readings::Surface::Main,
+                reading,
+                s.devices.get(&reading.key),
+                &s.cfg,
+                true,
+                now,
+            );
+        }
+        let record = ui
+            .selected_device
+            .as_ref()
+            .and_then(|k| s.devices.get(k))
+            .cloned();
+        let history = ui
+            .selected_device
+            .as_ref()
+            .and_then(|key| s.histories.get(key))
+            .cloned()
+            .unwrap_or_default();
+        let basic_busy = record
+            .as_ref()
+            .and_then(|r| r.basic.as_ref())
+            .is_some_and(|basic| s.source_busy.contains(&basic.target.backend));
+        (
+            s.ui_state(),
+            s.ident.clone(),
+            s.link_mode.clone(),
+            s.cfg.clone(),
+            s.autostart_text(),
+            s.autostart_on(),
+            s.autostart.0,
+            s.error_text(),
+            readings,
+            record,
+            history,
+            !s.discovery_pending.is_empty(),
+            s.feedback_unread,
+            basic_busy,
+        )
+    };
+    let selected_present = ui
+        .selected_device
+        .as_ref()
+        .is_some_and(|key| readings.iter().any(|r| &r.key == key));
+    if let Some(record) = &record {
+        if record.basic.is_some() {
+            err_text = if basic_busy {
+                crate::tr!("正在写设备 ……").to_string()
+            } else {
+                String::new()
+            };
+        }
+        state = record.state.clone();
+        ident = Some(record.ident.clone());
+        link_mode = record
+            .link
+            .as_ref()
+            .map(|l| l.mode.clone())
+            .unwrap_or_default();
+    } else if selected_present {
+        state = None;
+        ident = None;
+        link_mode.clear();
+        err_text.clear();
+    }
+    PaintSnapshot {
+        state,
+        ident,
+        link_mode,
+        cfg,
+        autostart_text,
+        autostart_on,
+        autostart_state,
+        err_text,
+        readings,
+        record,
+        history,
+        discovery_pending,
+        feedback_unread,
+    }
+}
+
 fn complete_rog_command(
     shared: &Arc<Mutex<Shared>>, cmd: &Cmd, target: Option<&hid::Link>, result: CmdResult,
     read_autostart: impl FnOnce() -> (crate::autostart::AutoStartState, crate::autostart::AutoStartPath),
@@ -2277,105 +2414,37 @@ pub fn run(
         let audio_p = audio.clone();
         let store_p = Rc::clone(&store_updates);
         canvas.set_painter(Box::new(move |inner, fonts, ui, args| {
-            // 只在锁里拷一份数据，**不在锁里画** —— 画一帧要几毫秒，
-            // 握着锁会让后台线程写结果时多等这段。
-            let (
-                mut state,
-                mut ident,
-                mut link_mode,
-                cfg,
-                autostart_text,
-                autostart_on,
-                autostart_state,
-                mut err_text,
-            ) = {
-                let s = lock_shared(&shared_p);
-                (
-                    s.ui_state(),
-                    s.ident.clone(),
-                    s.link_mode.clone(),
-                    s.cfg.clone(),
-                    s.autostart_text(),
-                    s.autostart_on(),
-                    s.autostart.0,
-                    s.error_text(),
-                )
-            };
+            // 只在单次锁里拷完本帧快照，**不在锁里画**，也不在 `Data` 构造中重复取锁。
             let theme = *ui.mode.theme();
-            let (readings, record, history) = {
-                let mut s = lock_shared(&shared_p);
-                if let Some(key) = ui.selected_device.as_ref().and_then(|k| s.key_aliases.get(k)) {
-                    if s.devices.contains_key(key) {
-                        ui.selected_device = Some(key.clone());
-                    }
-                }
-                let readings = s.readings.clone();
-                ui.sync_devices(&readings);
-                s.active_key = ui.selected_device.clone();
-                s.detail_key = matches!(ui.page, Page::Perf | Page::Light | Page::Keys)
-                    .then(|| ui.selected_device.clone()).flatten();
-                let now = std::time::Instant::now();
-                for reading in readings.iter().filter(|reading| ui.page == crate::ui::widget::Page::Home
-                    || ui.selected_device.as_ref() == Some(&reading.key)) {
-                    record_reading_diagnostic(crate::diagnostics::readings::Surface::Main,
-                        reading, s.devices.get(&reading.key), &s.cfg, true, now);
-                }
-                (
-                    readings,
-                    ui.selected_device
-                        .as_ref()
-                        .and_then(|k| s.devices.get(k))
-                        .cloned(),
-                    ui.selected_device.as_ref().and_then(|key| s.histories.get(key)).cloned().unwrap_or_default(),
-                )
-            };
+            let snapshot = capture_paint_snapshot(&shared_p, ui);
             let selected = ui
                 .selected_device
                 .as_ref()
-                .and_then(|key| readings.iter().find(|r| &r.key == key));
-            if let Some(record) = &record {
-                if let Some(basic) = &record.basic {
-                    err_text = if lock_shared(&shared_p).source_busy.contains(&basic.target.backend) {
-                        crate::tr!("正在写设备 ……").to_string()
-                    } else { String::new() };
-                }
-                state = record.state.clone();
-                ident = Some(record.ident.clone());
-                link_mode = record
-                    .link
-                    .as_ref()
-                    .map(|l| l.mode.clone())
-                    .unwrap_or_default();
-            } else if selected.is_some() {
-                state = None;
-                ident = None;
-                link_mode.clear();
-                err_text.clear();
-            }
+                .and_then(|key| snapshot.readings.iter().find(|r| &r.key == key));
             let audio = audio_p.snapshot();
             let data = crate::ui::viewdata::Data {
-                discovery_pending: !lock_shared(&shared_p).discovery_pending.is_empty(),
+                discovery_pending: snapshot.discovery_pending,
                 selected,
-                state: state.as_ref(),
-                ident: ident.as_ref(),
-                link_mode: &link_mode,
+                state: snapshot.state.as_ref(),
+                ident: snapshot.ident.as_ref(),
+                link_mode: &snapshot.link_mode,
                 // 常驻错误文字（读不到设备的原因 / 正在写设备）。
                 // 瞬时提示走 `ui.status`，由 `pages::draw_toast` 优先显示。
-                status: err_text,
-                plot: history.plot.as_deref(),
-                estimate: &history.estimate,
-                rows: history.rows,
-                cfg: &cfg,
-                autostart_text: &autostart_text,
-                autostart_on,
-                autostart_state,
+                status: snapshot.err_text,
+                plot: snapshot.history.plot.as_deref(),
+                estimate: &snapshot.history.estimate,
+                rows: snapshot.history.rows,
+                cfg: &snapshot.cfg,
+                autostart_text: &snapshot.autostart_text,
+                autostart_on: snapshot.autostart_on,
+                autostart_state: snapshot.autostart_state,
                 native_notifications_supported: crate::notifications::supported(),
                 version: APP_VERSION,
-                readings: &readings,
+                readings: &snapshot.readings,
                 audio: &audio,
-                basic: record.as_ref().and_then(|record| record.basic.as_ref()),
+                basic: snapshot.record.as_ref().and_then(|record| record.basic.as_ref()),
                 store: store_p.view(),
-                feedback_unread: lock_shared(&shared_p).feedback_unread,
+                feedback_unread: snapshot.feedback_unread,
             };
             canvas::draw_frame(inner, fonts, ui, args, &theme, &data)
         }));
