@@ -124,6 +124,7 @@ pub struct State {
     pub downloaded: bool,
     pub check_kind: CheckKind,
     pub retry_at: Option<Instant>,
+    pub pending_update: bool,
     automatic_attempts: u8,
 }
 
@@ -144,6 +145,7 @@ impl State {
             downloaded: false,
             check_kind: CheckKind::Automatic,
             retry_at: None,
+            pending_update: false,
             automatic_attempts: 0,
         }
     }
@@ -167,11 +169,50 @@ impl State {
         }
         self.record.auto_check_day = Some(day);
         self.check_kind = kind;
+        if kind == CheckKind::BeforeUpdate {
+            self.pending_update = false;
+        }
         self.retry_at = None;
         self.phase = Phase::Checking;
         self.failure = None;
         self.progress = None;
         self.downloaded = false;
+        true
+    }
+
+    /// 登记来自通知按钮或冷启动的「立即更新」意图：
+    /// 若当前正在检查更新，则直接将本次检查升级为 `BeforeUpdate` 并在检查完成后衔接安装；
+    /// 若当前空闲，返回 `true` 提示调用方立即发起更新前检查。
+    pub fn request_update(&mut self) -> bool {
+        if self.phase == Phase::Unsupported {
+            return false;
+        }
+        if matches!(
+            self.phase,
+            Phase::AwaitingPreparation
+                | Phase::Downloading
+                | Phase::Preparing
+                | Phase::Installing
+                | Phase::Installed
+                | Phase::Restarting
+        ) {
+            self.pending_update = false;
+            return false;
+        }
+        if self.phase == Phase::Checking {
+            self.pending_update = true;
+            self.check_kind = CheckKind::BeforeUpdate;
+            return false;
+        }
+        self.pending_update = true;
+        true
+    }
+
+    pub fn take_pending_update(&mut self) -> bool {
+        if !self.pending_update || self.phase == Phase::Unsupported || self.phase.busy() {
+            return false;
+        }
+        self.pending_update = false;
         true
     }
 
@@ -182,9 +223,10 @@ impl State {
         self.failure = None;
         self.progress = None;
         self.downloaded = false;
+        let upgrade = std::mem::take(&mut self.pending_update);
         self.phase = if !available {
             Phase::Current
-        } else if self.check_kind == CheckKind::BeforeUpdate {
+        } else if self.check_kind == CheckKind::BeforeUpdate || upgrade {
             Phase::AwaitingPreparation
         } else {
             Phase::Available
@@ -200,6 +242,7 @@ impl State {
         self.phase = Phase::CheckFailed;
         self.failure = Some(failure);
         self.progress = None;
+        self.pending_update = false;
         self.retry_at = if self.check_kind == CheckKind::Automatic
             && self.automatic_attempts < MAX_AUTO_ATTEMPTS
         {
@@ -226,6 +269,7 @@ impl State {
     }
 
     pub fn dismiss(&mut self, day: u32) {
+        self.pending_update = false;
         self.record.dismissed_day = Some(day);
     }
 
@@ -517,5 +561,27 @@ mod tests {
         assert!(state.begin_check(CheckKind::Automatic, 20261208));
         state.checked(false, 20261208);
         assert!(!state.daily_auto_check_due(20261208));
+    }
+
+    #[test]
+    fn request_update_upgrades_inflight_check_and_consumes_pending_intent() {
+        // 自动检查进行中收到“立即更新”请求，不应丢弃，应在本次检查结束时直接进入安装准备阶段。
+        let mut state = State::new(record(), true);
+        assert!(state.begin_check(CheckKind::Automatic, 20261207));
+        assert!(!state.request_update());
+        assert_eq!(state.check_kind, CheckKind::BeforeUpdate);
+        assert!(state.pending_update);
+        state.checked(true, 20261207);
+        assert_eq!(state.phase, Phase::AwaitingPreparation);
+        assert!(!state.pending_update);
+
+        // 空闲态冷启动或尚未缓存 available 时收到“立即更新”，应要求立即发起 BeforeUpdate 检查。
+        let mut cold = State::new(record(), true);
+        assert!(cold.request_update());
+        assert!(cold.take_pending_update());
+        assert!(cold.begin_check(CheckKind::BeforeUpdate, 20261207));
+        cold.checked(false, 20261207);
+        assert_eq!(cold.phase, Phase::Current);
+        assert!(!cold.pending_update);
     }
 }

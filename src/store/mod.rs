@@ -45,6 +45,20 @@ pub struct Controller {
     restart: RefCell<Option<restart::Job>>,
 }
 
+fn cache_path() -> PathBuf {
+    crate::paths::cache_dir().join("store-updates.json")
+}
+
+fn installed_version_key(supported: bool) -> String {
+    if supported {
+        api::installed_version()
+            .map(|version| format!("{}|{version}", crate::gui::APP_VERSION))
+            .unwrap_or_else(|_| crate::gui::APP_VERSION.into())
+    } else {
+        crate::gui::APP_VERSION.into()
+    }
+}
+
 fn load_record(path: &std::path::Path, version: &str) -> Record {
     let record = if std::fs::metadata(path).is_ok_and(|metadata| metadata.len() <= 4096) {
         std::fs::read(path)
@@ -55,6 +69,32 @@ fn load_record(path: &std::path::Path, version: &str) -> Record {
         Record::default()
     };
     record.for_version(version)
+}
+
+fn save_record(path: &std::path::Path, record: &Record) {
+    let result = serde_json::to_vec(record)
+        .map_err(|error| error.to_string())
+        .and_then(|bytes| crate::paths::write_atomic(path, &bytes));
+    if let Err(error) = result {
+        crate::diagnostics::event_once("store_update_cache_failed", &error);
+    }
+}
+
+fn dismiss_offline_at(path: &std::path::Path, version: &str, day: u32) {
+    let mut record = load_record(path, version);
+    record.dismissed_day = Some(day);
+    save_record(path, &record);
+}
+
+/// 主程序未运行时点击通知里的「稍后」按钮，直接持久化当日抑制记录而无需启动 GUI。
+pub fn dismiss_offline() {
+    let supported = crate::autostart::is_packaged() && !crate::mock::enabled();
+    if !supported {
+        return;
+    }
+    let path = cache_path();
+    let version = installed_version_key(true);
+    dismiss_offline_at(&path, &version, local_day());
 }
 
 impl Controller {
@@ -90,14 +130,8 @@ impl Controller {
 
     pub fn new(hwnd: crate::win32::Handle) -> Self {
         let supported = crate::autostart::is_packaged() && !crate::mock::enabled();
-        let path = crate::paths::cache_dir().join("store-updates.json");
-        let version = if supported {
-            api::installed_version()
-                .map(|version| format!("{}|{version}", crate::gui::APP_VERSION))
-                .unwrap_or_else(|_| crate::gui::APP_VERSION.into())
-        } else {
-            crate::gui::APP_VERSION.into()
-        };
+        let path = cache_path();
+        let version = installed_version_key(supported);
         let record = load_record(&path, &version);
         Self {
             hwnd,
@@ -127,12 +161,7 @@ impl Controller {
 
     fn save(&self) {
         let record = self.inner.borrow().state.record.clone();
-        let result = serde_json::to_vec(&record)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| crate::paths::write_atomic(&self.path, &bytes));
-        if let Err(error) = result {
-            crate::diagnostics::event_once("store_update_cache_failed", &error);
-        }
+        save_record(&self.path, &record);
     }
 
     fn with_api(
@@ -186,6 +215,15 @@ impl Controller {
     pub fn update(&self) {
         if !self.view().available { return; }
         self.start_check(CheckKind::BeforeUpdate);
+    }
+
+    /// 处理通知按钮或冷启动触发的「立即更新」请求：
+    /// 不依赖过期的 `available` 缓存，且在检查进行中或 API 重入期间保留待执行意图。
+    pub fn request_update(&self) {
+        let start_now = self.inner.borrow_mut().state.request_update();
+        if start_now && !self.in_api.get() {
+            self.start_check(CheckKind::BeforeUpdate);
+        }
     }
 
     /// 当应用运行时长尚未满 60 秒时，先仅下载更新包，边下载边自然消耗重启等待窗口。
@@ -364,6 +402,7 @@ impl Controller {
         inner.state.failure = None;
         inner.state.progress = None;
         inner.state.downloaded = false;
+        inner.state.pending_update = false;
     }
 
     pub fn tick(&self, auto_check_enabled: bool) -> bool {
@@ -452,6 +491,9 @@ impl Controller {
                     }
                 }
             }
+        }
+        if self.inner.borrow_mut().state.take_pending_update() {
+            self.start_check(CheckKind::BeforeUpdate);
         }
         if auto_check_enabled && self.inner.borrow().state.retry_due(Instant::now()) {
             self.start_check(CheckKind::Automatic);
@@ -557,5 +599,26 @@ mod tests {
             Some(Instant::now() - RESTART_MANAGER_GRACE - Duration::from_secs(1));
         controller.tick(true);
         assert_eq!(controller.view().phase, Phase::RestartFailed);
+    }
+
+    #[test]
+    fn offline_dismiss_persists_dismissed_day_without_losing_cached_availability() {
+        let path = std::env::temp_dir().join(format!(
+            "xbattery-store-dismiss-offline-{}.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let mut cached = Record::default().for_version("1.5.10");
+        cached.available = true;
+        cached.notified_day = Some(20261207);
+        save_record(&path, &cached);
+
+        dismiss_offline_at(&path, "1.5.10", 20261207);
+        let reloaded = load_record(&path, "1.5.10");
+        let _ = std::fs::remove_file(&path);
+
+        assert!(reloaded.available);
+        assert_eq!(reloaded.dismissed_day, Some(20261207));
+        assert_eq!(reloaded.notified_day, Some(20261207));
     }
 }

@@ -2010,7 +2010,7 @@ fn ask_confirm_owned(hwnd: win32::Handle, title: &str, text: &str) -> bool {
 // ==================== 入口 ====================
 
 /// 启动 GUI。返回时进程就要退出了。
-pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
+pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result<(), String> {
     crate::diagnostics::install_panic_hook(APP_VERSION);
     let cfg = settings::load();
     crate::i18n::apply(cfg.language);
@@ -2199,6 +2199,9 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
     }
     let signal = Arc::new(Signal::new(cfg.refresh_interval_sec));
     let store_updates = Rc::new(StoreUpdates::new(hwnd));
+    if start_update {
+        store_updates.controller.request_update();
+    }
     let sender = notice.sender();
     let audio = crate::audio::Controls::new(move || sender.notice());
     let popup = Rc::new(crate::ui::tray_popup::Popup::new(sender, audio.clone())?);
@@ -2709,7 +2712,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
             if msg == crate::store::WM_STORE_ACTION {
                 // 通知按钮通过内部协议投递动作，全程在后台执行，绝不强行弹出主窗口。
                 if wp == crate::store::STORE_ACTION_UPDATE_NOW {
-                    store_min.controller.update();
+                    store_min.controller.request_update();
                     if store_min.polling() && !store_fast_timer.replace(true) {
                         unsafe { win32::SetTimer(hwnd, STORE_TIMER, 200, 0); }
                     }

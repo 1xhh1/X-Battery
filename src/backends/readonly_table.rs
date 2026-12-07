@@ -2313,7 +2313,7 @@ fn parse_keychron_telink(buf: &[u8]) -> Option<Parsed> {
     if !(1..=100).contains(&pct) {
         return None;
     }
-    let charging = (body.len() >= 12).then_some((body[11] & 0x03) == 1);
+    let charging = body.get(11).map(|&b| (b & 0x03) == 1);
     Some(exact_battery(pct, charging, None))
 }
 
@@ -4740,5 +4740,26 @@ mod tests {
         for pid in [0xf5f4, 0xf5f7, 0xf517, 0xf5f6, 0xf515] {
             assert!(match_entry(&iface(0x3554, pid, 0xff02, 0x0002, 1, (17, 17, 0))).is_none());
         }
+
+        // Keychron Telink 11 字节短帧与 12 字节 0x51 前缀短帧不得越界 panic。
+        let mut telink_11 = [0u8; 11];
+        telink_11[0] = 0x06;
+        telink_11[1] = 0x01;
+        telink_11[10] = 84;
+        assert_eq!(parse_keychron_telink(&telink_11), Some(exact_battery(84, None, None)));
+
+        let mut telink_prefixed_12 = [0u8; 12];
+        telink_prefixed_12[0] = 0x51;
+        telink_prefixed_12[1] = 0x06;
+        telink_prefixed_12[2] = 0x01;
+        telink_prefixed_12[11] = 63;
+        assert_eq!(parse_keychron_telink(&telink_prefixed_12), Some(exact_battery(63, None, None)));
+
+        let mut telink_12 = [0u8; 12];
+        telink_12[0] = 0x06;
+        telink_12[1] = 0x01;
+        telink_12[10] = 88;
+        telink_12[11] = 0x01;
+        assert_eq!(parse_keychron_telink(&telink_12), Some(exact_battery(88, Some(true), None)));
     }
 }

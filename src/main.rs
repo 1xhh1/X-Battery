@@ -232,8 +232,11 @@ fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     match action {
-        NotificationAction::UpdateNow => run_gui(GuiLaunch::Manual),
-        NotificationAction::Dismiss => ExitCode::SUCCESS,
+        NotificationAction::UpdateNow => run_gui(GuiLaunch::UpdateNowBackground),
+        NotificationAction::Dismiss => {
+            store::dismiss_offline();
+            ExitCode::SUCCESS
+        }
     }
 }
 
@@ -243,6 +246,7 @@ enum GuiLaunch {
     Autostart,
     AfterUpdate,
     AfterUpdateBackground,
+    UpdateNowBackground,
 }
 
 impl GuiLaunch {
@@ -319,8 +323,12 @@ fn check_instance_named(mutex_name: &str, launch: GuiLaunch, activate: impl FnOn
     if err == ERROR_ALREADY_EXISTS {
         unsafe { win32::CloseHandle(handle) };
         return Instance::AlreadyRunning {
-            activated: !matches!(launch, GuiLaunch::Autostart | GuiLaunch::AfterUpdateBackground)
-                && activate(),
+            activated: !matches!(
+                launch,
+                GuiLaunch::Autostart
+                    | GuiLaunch::AfterUpdateBackground
+                    | GuiLaunch::UpdateNowBackground
+            ) && activate(),
         };
     }
     Instance::Owner(MutexGuard(handle))
@@ -343,16 +351,37 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
     ));
     let _guard = match instance {
         Instance::Owner(g) => Some(g),
-        Instance::AlreadyRunning { .. } => return ExitCode::SUCCESS,
+        Instance::AlreadyRunning { .. } => {
+            if launch == GuiLaunch::UpdateNowBackground {
+                let hwnd = existing_window();
+                if !hwnd.is_null() {
+                    unsafe {
+                        let _ = win32::PostMessageW(
+                            hwnd,
+                            store::WM_STORE_ACTION,
+                            store::STORE_ACTION_UPDATE_NOW,
+                            0,
+                        );
+                    }
+                }
+            }
+            return ExitCode::SUCCESS;
+        }
         Instance::Unavailable => None,
     };
 
     // 创建窗口前声明 DPI 感知，失败时允许系统缩放。
     let _ = dwm::enable_dpi_awareness();
 
-    let start_hidden = matches!(launch, GuiLaunch::Autostart | GuiLaunch::AfterUpdateBackground);
+    let start_hidden = matches!(
+        launch,
+        GuiLaunch::Autostart
+            | GuiLaunch::AfterUpdateBackground
+            | GuiLaunch::UpdateNowBackground
+    );
     let after_update = matches!(launch, GuiLaunch::AfterUpdate | GuiLaunch::AfterUpdateBackground);
-    match gui::run(start_hidden, after_update) {
+    let start_update = launch == GuiLaunch::UpdateNowBackground;
+    match gui::run(start_hidden, after_update, start_update) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // GUI 起不来时控制台已经没了，唯一的告知途径是消息框 + 日志文件。
@@ -855,7 +884,11 @@ mod launch_tests {
         let name = mutex_name("background");
         let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
         assert!(matches!(owner, Instance::Owner(_)));
-        for launch in [GuiLaunch::Autostart, GuiLaunch::AfterUpdateBackground] {
+        for launch in [
+            GuiLaunch::Autostart,
+            GuiLaunch::AfterUpdateBackground,
+            GuiLaunch::UpdateNowBackground,
+        ] {
             for _ in 0..4 {
                 let duplicate = check_instance_named(&name, launch, || {
                     panic!("background launch must not activate the existing window")

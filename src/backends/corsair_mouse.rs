@@ -658,6 +658,12 @@ fn apply_polling_rate<C: Channel>(ch: &mut C, model: &Model, output_len: u16, hz
     let Some((_battery, prefixed)) = probe_battery(ch, model.route, output_len) else {
         return Err(UNAVAILABLE.into());
     };
+    // 通用 Slipstream 接收器可能热换配对非鼠标设备，写入前必须在同一通道锁内重新确认当前鼠标 DPI 能力。
+    if model.dpi_mode == DpiMode::Auto
+        && read_dpi_state(ch, model, prefixed, output_len).is_none()
+    {
+        return Err("当前接收器未识别到支持回报率写入的海盗船鼠标".into());
+    }
     let ok = match model.polling_write {
         PollingWrite::None => false,
         PollingWrite::Route(route) => {
@@ -849,6 +855,18 @@ mod tests {
         assert_eq!(snap.battery.unwrap().percent, Some(70));
         assert!(!snap.dpi.writable);
         assert!(!snap.polling_rate.writable);
+
+        // 即便旧界面状态或排队命令触发回报率写入，通用接收器在重新确认鼠标 DPI 能力失败时也必须拒绝发送 SET。
+        let mut wch = MockChannel::new(vec![
+            bragi_get_reply_a(700), // battery 70%
+            bragi_get_reply_a(2),   // discharging
+            None,                   // GET 0x21 fails
+            None,                   // GET 0x20 fails
+            bragi_set_ack(),        // 若误发 SET 会消耗此项，断言必须不被发送
+        ]);
+        assert!(apply_polling_rate(&mut wch, model, 65, 500).is_err());
+        assert_eq!(wch.sent.len(), 4);
+        assert!(wch.sent.iter().all(|pkt| pkt[2] != CMD_SET_PROP));
     }
 
     #[test]
