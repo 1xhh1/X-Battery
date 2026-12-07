@@ -515,7 +515,7 @@ Windows `HIDP` 的输入容量包含 Report ID 槽，`ReadFile` 也必须使用�
 
 对照 [达尔优官方网页驱动](https://driver.dareu.com/allinone/) 1.3.26 的 `JmHidDevice`、配对目录及各型号 JSON，结合 OpenMouse `5a4f643` 的 [A950 PRO Mg 协议记录](https://github.com/OpenMouse-Project/mouse-protocol/blob/5a4f6433da3d70865d008874c7055016b336c197/docs/dareu-a950-pro-mg.md) 和 Voltide `c1872c4` 的 `DareuA950MouseProvider` 独立实现。官方 `jmdevice.js` SHA256 为 `997fb0cb6331a68e730db1d59499cad11aaf0a976db70383f33aa476c1370427`，`global.js` 为 `cdb0d2db7f36bd53e87f906bc86749e498d45739dc6f815d6c033c441842accf`。厂商资源只作本地静态核对，不随源码或程序分发。
 
-接入限 `260D:1114 / 1117 / 1175`、`FF02:0002`、双向 Report `08`、完整 17 字节报告，以及同 USB 接口组唯一控制集合。1114 / 1175 是共用接收器；不能固定命名成 A950 PRO Mg 或 A950 AIR V2。官方当前 `ParseDevices` 以 FF02:2 的 Report 08 判定 Jm；因此本实现直接验证这个集合，不按 VID/PID 借用另一接收器的 FF05 服务集合，也不猜跨 USB 接口的物理归属。
+接入限 `260D:1114 / 1117 / 1175 / 1261`、`FF02:0002`、双向 Report `08`、完整 17 字节报告，以及同 USB 接口组唯一控制集合。1114 / 1175 / 1261 是共用接收器；不能固定命名成 A950 PRO Mg、A950 AIR V2 或 AE6 V2。官方当前 `ParseDevices` 以 FF02:2 的 Report 08 判定 Jm；因此本实现直接验证这个集合，不按 VID/PID 借用另一接收器的 FF05 服务集合，也不猜跨 USB 接口的物理归属。
 
 | 接口 PID | 运行时 CID / MID | 官方型号 | 本次能力 |
 | --- | --- | --- | --- |
@@ -523,6 +523,7 @@ Windows `HIDP` 的输入容量包含 Report ID 槽，`ReadFile` 也必须使用�
 | 1117 | 10 / 3 | A950 PRO Mg 有线 | 同上，但有线通道未实测 |
 | 1175 | 10 / 9、4 / 9、10 / 25 | A950 AIR（两种目录型号）、A950 GM | 电量；PAW3395 实际档位读取与切换 |
 | 1175 | 10 / 37 | LM180T | 电量与命名；PAW3950 编码未接入，不读写 DPI 配置 |
+| 1261 | 10 / 34、10 / 35、10 / 36、10 / 47、10 / 62 | Ultra 07、AE6（三种目录版本）、AE6 V2 | 电量与命名；高量程 / 新版 DPI 编码未接入，不读写 DPI 配置 |
 | 上述接收器 | 其他或查询失败 | 中性名称 | 有效电量；不开放设置写入 |
 
 命令 03 确认在线，01 的完整帧字节 10 / 11 / 12 提供 CID、MID 与接收器类型；请求按官方流程携带四字节随机挑战，但尚无挑战回显的证据，不能将其宣称为事务编号。命令 04 只接受字节 5 为 2 的电量回复，有效百分比在字节 6。该长度条件来自 Voltide 的实际驱动记录，较官方网页解析更严格，1114 其他固件仍需验证。充电 0 / 1 分别表示未充电 / 充电；枚举 2 在官方当前 `energy.html` 与 `energyex.html` 显示充电，而 Voltide 解释为充满，暂保持未知。不显示未核实的电压，不要求尚未证明的回复校验和。

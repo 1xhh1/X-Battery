@@ -10,9 +10,8 @@ const UNAVAILABLE: &str = "设备暂未响应，请唤醒或检查连接后重�
 const CHANGED: &str = "设备档位或配置已变化，请刷新后重试";
 
 fn management(i: &HidInterface) -> bool {
-    // The official Jm selector uses FF02:2. No service collection is borrowed
-    // from another USB interface or another receiver with the same VID/PID.
-    i.vendor_id == 0x260d && matches!(i.product_id, 0x1114 | 0x1117 | 0x1175)
+    // 官方 Jm 控制通道固定为 FF02:0002，不跨 USB 接口借用其他服务集合。
+    i.vendor_id == 0x260d && matches!(i.product_id, 0x1114 | 0x1117 | 0x1175 | 0x1261)
         && i.usage_page == 0xff02 && i.usage == 2
 }
 
@@ -51,8 +50,12 @@ fn model(pid: u16, id: Identity) -> Option<Model> {
         (0x1114, 10, 39) => ("A950G", 100, 30000, true),
         (0x1175, 10 | 4, 9) => ("A950 AIR", 100, 26000, true),
         (0x1175, 10, 25) => ("A950 GM", 50, 26000, true),
-        // PAW3950 uses another high-range encoding. Identity and battery only.
+        // PAW3950 / 新高量程传感器采用独立编码，仅开放身份识别与电量读取。
         (0x1175, 10, 37) => ("LM180T", 100, 42000, false),
+        (0x1261, 10, 34) => ("Ultra 07", 100, 42000, false),
+        (0x1261, 10, 35 | 47) => ("AE6", 100, 50000, false),
+        (0x1261, 10, 36) => ("AE6", 100, 42000, false),
+        (0x1261, 10, 62) => ("AE6 V2", 100, 42000, false),
         _ => return None,
     };
     Some(Model { name, min, max, legacy })
@@ -484,8 +487,18 @@ mod tests {
             assert_eq!(r.target.name, format!("DAREU {name}")); assert!(r.dpi.stage_writable);
             assert_eq!(r.dpi.stages[0].value, min); assert_eq!(r.dpi.stages[4].value, max);
         }
-        for (pid, mid, name) in [(0x1175, 37, "DAREU LM180T"), (0x1175, 3, "DAREU 2.4G Mouse"),
-            (0x1114, 25, "DAREU 2.4G Mouse")] {
+        assert!(control(&interface(0x1261, "c")));
+        for (pid, mid, name) in [
+            (0x1175, 37, "DAREU LM180T"),
+            (0x1175, 3, "DAREU 2.4G Mouse"),
+            (0x1114, 25, "DAREU 2.4G Mouse"),
+            (0x1261, 34, "DAREU Ultra 07"),
+            (0x1261, 35, "DAREU AE6"),
+            (0x1261, 36, "DAREU AE6"),
+            (0x1261, 47, "DAREU AE6"),
+            (0x1261, 62, "DAREU AE6 V2"),
+            (0x1261, 99, "DAREU 2.4G Mouse"),
+        ] {
             let mut s = session(pid); s.channel.id.mid = mid;
             let r = s.snapshot().unwrap(); assert_eq!(r.target.name, name);
             assert_eq!(r.battery.unwrap().percent, Some(76)); assert!(!r.dpi.stage_writable);
