@@ -172,6 +172,12 @@ impl State {
         if kind == CheckKind::BeforeUpdate {
             self.pending_update = false;
         }
+        if kind == CheckKind::Manual {
+            // 在手动检查发起时清除旧的抑制记录，确保检查进行期间用户新点的“稍后”不会被检查完成覆盖。
+            self.record.dismissed_day = None;
+            self.record.prompted_day = None;
+            self.record.notified_day = None;
+        }
         self.retry_at = None;
         self.phase = Phase::Checking;
         self.failure = None;
@@ -231,11 +237,6 @@ impl State {
         } else {
             Phase::Available
         };
-        if self.check_kind == CheckKind::Manual {
-            self.record.dismissed_day = None;
-            self.record.prompted_day = None;
-            self.record.notified_day = None;
-        }
     }
 
     pub fn check_failed(&mut self, failure: Failure, now: Instant) {
@@ -583,5 +584,18 @@ mod tests {
         cold.checked(false, 20261207);
         assert_eq!(cold.phase, Phase::Current);
         assert!(!cold.pending_update);
+    }
+
+    #[test]
+    fn dismiss_during_inflight_manual_check_is_preserved_on_completion() {
+        let mut state = State::new(record(), true);
+        assert!(state.begin_check(CheckKind::Manual, 20261207));
+        // 手动检查尚未返回时用户点了“稍后”，检查完成后必须保留当天抑制。
+        state.dismiss(20261207);
+        state.checked(true, 20261207);
+        assert_eq!(state.record.dismissed_day, Some(20261207));
+        assert!(!state.view(20261207).home_visible);
+        assert!(!state.take_prompt(true, 20261207));
+        assert!(!state.take_notification(false, 20261207));
     }
 }

@@ -915,18 +915,38 @@ fn open_poll_numbers(history: &History) -> Vec<u64> {
         .collect()
 }
 
+fn pending_notices_from_history(history: &History) -> Vec<ReplyNotice> {
+    history
+        .entries
+        .iter()
+        .rev()
+        .filter(|entry| entry.status == Status::Completed)
+        .filter_map(|entry| {
+            let number = entry.number?;
+            let latest = entry.latest_reply_id?;
+            let needs_notice = entry.notified_reply_id.is_none_or(|prev| latest > prev)
+                && entry.read_reply_id.is_none_or(|prev| latest > prev);
+            needs_notice.then(|| ReplyNotice {
+                number,
+                device_name: entry.draft.device.name.clone(),
+                reply_id: latest,
+            })
+        })
+        .collect()
+}
+
 fn apply_thread_state(
     history: &mut History,
     number: u64,
     thread: &Thread,
-    viewing_now: bool,
-) -> (bool, Option<ReplyNotice>) {
+    mark_displayed_read: bool,
+) -> bool {
     let Some(entry) = history
         .entries
         .iter_mut()
         .find(|entry| entry.status == Status::Completed && entry.number == Some(number))
     else {
-        return (false, None);
+        return false;
     };
     let mut changed = false;
     let closed = thread.issue.state == "closed";
@@ -935,13 +955,15 @@ fn apply_thread_state(
         changed = true;
     }
     let Some(max_id) = thread.comments.iter().map(|comment| comment.id).max() else {
-        return (changed, None);
+        return changed;
     };
     if entry.latest_reply_id.is_none_or(|prev| max_id > prev) {
         entry.latest_reply_id = Some(max_id);
         changed = true;
     }
-    if viewing_now {
+    // 只有当界面实际展示该 thread（mark_displayed_read = true）时才推进已读与已通知游标；
+    // 后台轮询绝不提前把界面尚未显示的新回复标为已读。
+    if mark_displayed_read {
         if entry.read_reply_id.is_none_or(|prev| max_id > prev) {
             entry.read_reply_id = Some(max_id);
             changed = true;
@@ -950,16 +972,8 @@ fn apply_thread_state(
             entry.notified_reply_id = Some(max_id);
             changed = true;
         }
-        return (changed, None);
     }
-    let needs_notice = entry.notified_reply_id.is_none_or(|prev| max_id > prev)
-        && entry.read_reply_id.is_none_or(|prev| max_id > prev);
-    let notice = needs_notice.then(|| ReplyNotice {
-        number,
-        device_name: entry.draft.device.name.clone(),
-        reply_id: max_id,
-    });
-    (changed, notice)
+    changed
 }
 
 /// 零网络开销统计当前本地未读开发者回复条数；从未提交过反馈的用户不触碰加密文件。
@@ -981,7 +995,7 @@ pub fn mark_thread_seen(number: u64, thread: &Thread) -> usize {
         return 0;
     }
     with_locked_history_at(&path, true, |path, history| {
-        let (changed, _) = apply_thread_state(history, number, thread, true);
+        let changed = apply_thread_state(history, number, thread, true);
         if changed {
             save_history(path, history)?;
         }
@@ -1015,8 +1029,9 @@ pub fn mark_reply_notified(number: u64, reply_id: u64) {
 }
 
 /// 后台按需低频检查未关闭反馈的新开发者回复：
-/// 本地无未关闭反馈时零网络请求；最多检查最近 5 条未关闭工单，返回未读总数与待发通知列表。
-pub fn poll_unread_replies(active_viewing_number: Option<u64>) -> ReplyPollOutcome {
+/// 1. 本地无未关闭反馈时零网络请求，但仍汇总并返还上次因限流延后的本地待发通知（含已关闭工单）；
+/// 2. 后台轮询只记录 `latest_reply_id` 与关闭状态，不推进 `read_reply_id`，确保未显示的回复保持未读。
+pub fn poll_unread_replies() -> ReplyPollOutcome {
     if !configured() || crate::mock::enabled() {
         return ReplyPollOutcome::default();
     }
@@ -1024,16 +1039,19 @@ pub fn poll_unread_replies(active_viewing_number: Option<u64>) -> ReplyPollOutco
     if !path.exists() {
         return ReplyPollOutcome::default();
     }
-    let Ok((numbers, initial_unread)) = with_history_at(&path, false, |_, history| {
-        Ok((open_poll_numbers(history), count_unread(history)))
+    let Ok((numbers, initial_outcome)) = with_history_at(&path, false, |_, history| {
+        Ok((
+            open_poll_numbers(history),
+            ReplyPollOutcome {
+                unread_count: count_unread(history),
+                new_notices: pending_notices_from_history(history),
+            },
+        ))
     }) else {
         return ReplyPollOutcome::default();
     };
     if numbers.is_empty() {
-        return ReplyPollOutcome {
-            unread_count: initial_unread,
-            new_notices: Vec::new(),
-        };
+        return initial_outcome;
     }
 
     let mut fetched = Vec::new();
@@ -1043,35 +1061,29 @@ pub fn poll_unread_replies(active_viewing_number: Option<u64>) -> ReplyPollOutco
         }
     }
     if fetched.is_empty() {
-        return ReplyPollOutcome {
-            unread_count: unread_reply_count(),
-            new_notices: Vec::new(),
-        };
+        return with_history_at(&path, false, |_, history| {
+            Ok(ReplyPollOutcome {
+                unread_count: count_unread(history),
+                new_notices: pending_notices_from_history(history),
+            })
+        })
+        .unwrap_or(initial_outcome);
     }
 
     with_locked_history_at(&path, true, |path, history| {
         let mut any_changed = false;
-        let mut new_notices = Vec::new();
         for (number, thread) in &fetched {
-            let viewing_now = active_viewing_number == Some(*number);
-            let (changed, notice) = apply_thread_state(history, *number, thread, viewing_now);
-            any_changed |= changed;
-            if let Some(notice) = notice {
-                new_notices.push(notice);
-            }
+            any_changed |= apply_thread_state(history, *number, thread, false);
         }
         if any_changed {
             save_history(path, history)?;
         }
         Ok(ReplyPollOutcome {
             unread_count: count_unread(history),
-            new_notices,
+            new_notices: pending_notices_from_history(history),
         })
     })
-    .unwrap_or_else(|_| ReplyPollOutcome {
-        unread_count: initial_unread,
-        new_notices: Vec::new(),
-    })
+    .unwrap_or(initial_outcome)
 }
 
 pub fn load_history() -> Result<Vec<Entry>, String> {
@@ -2225,37 +2237,92 @@ mod tests {
             comments_truncated: false,
         };
 
-        // 首次发现开发者回复：标记未读并返回待通知项。
-        let (changed, notice) = apply_thread_state(&mut history, 18, &make_thread("open", &[101]), false);
+        // 首次发现开发者回复：标记未读并出现在待通知列表。
+        let changed = apply_thread_state(&mut history, 18, &make_thread("open", &[101]), false);
         assert!(changed);
         assert_eq!(
-            notice,
-            Some(ReplyNotice {
+            pending_notices_from_history(&history),
+            vec![ReplyNotice {
                 number: 18,
                 device_name: history.entries[0].draft.device.name.clone(),
                 reply_id: 101,
-            })
+            }]
         );
         assert_eq!(count_unread(&history), 1);
         assert!(history.entries[0].public().unread_reply);
 
-        // 模拟通知发送成功后写入 notified_reply_id：再次轮询同一条回复不重复发通知，但红点仍保留直到查看。
+        // 模拟通知发送成功后写入 notified_reply_id：再次轮询同一条回复不重复发通知，但红点仍保留直到界面显示。
         history.entries[0].notified_reply_id = Some(101);
-        let (changed2, notice2) = apply_thread_state(&mut history, 18, &make_thread("open", &[101]), false);
-        assert!(!changed2);
-        assert!(notice2.is_none());
+        assert!(!apply_thread_state(&mut history, 18, &make_thread("open", &[101]), false));
+        assert!(pending_notices_from_history(&history).is_empty());
         assert_eq!(count_unread(&history), 1);
 
-        // 用户正在详情页查看（viewing_now = true）：立刻清未读并抑制通知；且议题关闭后不再进入后续轮询列表。
-        let (changed3, notice3) = apply_thread_state(&mut history, 18, &make_thread("closed", &[101, 102]), true);
-        assert!(changed3);
-        assert!(notice3.is_none());
+        // F1 回归：界面只看到了 101，后台静默拉到新回复 102 时绝不能把 102 误标为已读。
+        assert!(apply_thread_state(&mut history, 18, &make_thread("open", &[101]), true));
+        assert_eq!(count_unread(&history), 0);
+        assert!(apply_thread_state(&mut history, 18, &make_thread("open", &[101, 102]), false));
+        assert_eq!(count_unread(&history), 1);
+        assert_eq!(pending_notices_from_history(&history).len(), 1);
+        assert_eq!(pending_notices_from_history(&history)[0].reply_id, 102);
+
+        // 仅当界面真正渲染出 102（mark_displayed_read = true）后才清未读并抑制通知；议题关闭后移出网络轮询。
+        assert!(apply_thread_state(&mut history, 18, &make_thread("closed", &[101, 102]), true));
         assert_eq!(count_unread(&history), 0);
         assert!(!history.entries[0].public().unread_reply);
         assert!(open_poll_numbers(&history).is_empty());
+        assert!(pending_notices_from_history(&history).is_empty());
+
+        // F3 回归：5 条已关闭工单均有未通知新回复，本轮仅发送前 3 条后，剩余 2 条仍保留在本地待发队列中不会漏发。
+        let mut batch = History { schema: 1, entries: Vec::new() };
+        for n in 20..25u64 {
+            let mut item = stored();
+            item.request_id = new_uuid().unwrap();
+            batch.entries.push(item.clone());
+            complete_entry(
+                &mut batch,
+                &item,
+                CreateReceipt {
+                    number: n,
+                    url: format!("{REPOSITORY}/issues/{n}"),
+                    reply_access: true,
+                },
+            )
+            .unwrap();
+            let closed_thread = Thread {
+                issue: Issue {
+                    number: n,
+                    url: format!("{REPOSITORY}/issues/{n}"),
+                    title: format!("Issue #{n}"),
+                    state: "closed".into(),
+                    body: "body".into(),
+                    created_at: "2026-12-07T10:00:00Z".into(),
+                    updated_at: "2026-12-07T10:05:00Z".into(),
+                },
+                comments: vec![Comment {
+                    id: 200 + n,
+                    body: "已修复".into(),
+                    author: "youmikk".into(),
+                    created_at: "2026-12-07T10:05:00Z".into(),
+                    url: format!("{REPOSITORY}/issues/{n}#issuecomment-{}", 200 + n),
+                    is_maintainer: true,
+                }],
+                comments_truncated: false,
+            };
+            apply_thread_state(&mut batch, n, &closed_thread, false);
+        }
+        assert!(open_poll_numbers(&batch).is_empty());
+        let first_round = pending_notices_from_history(&batch);
+        assert_eq!(first_round.len(), 5);
+        for sent in first_round.iter().take(3) {
+            let e = batch.entries.iter_mut().find(|e| e.number == Some(sent.number)).unwrap();
+            e.notified_reply_id = Some(sent.reply_id);
+        }
+        let remaining = pending_notices_from_history(&batch);
+        assert_eq!(remaining.len(), 2);
 
         // 校验历史完整性校验通过（新字段序列化/反序列化兼容）。
         assert!(validate_history(&history).is_ok());
+        assert!(validate_history(&batch).is_ok());
         entry.request_id = new_uuid().unwrap();
         let _ = entry;
     }

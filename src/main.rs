@@ -281,18 +281,27 @@ where
     }
 }
 
-fn dispatch_notification_action_with<FPost, FPostFeedback, FDismiss, FLaunch, FLaunchFeedback>(
+fn dispatch_notification_action_with<
+    FPost,
+    FPostFeedback,
+    FDismiss,
+    FRunning,
+    FLaunch,
+    FLaunchFeedback,
+>(
     action: NotificationAction,
     mut try_post: FPost,
     mut try_post_feedback: FPostFeedback,
     mut dismiss_offline: FDismiss,
+    mut instance_running: FRunning,
     mut launch_update_bg: FLaunch,
     mut launch_feedback: FLaunchFeedback,
 ) -> ExitCode
 where
     FPost: FnMut(usize) -> bool,
     FPostFeedback: FnMut(u64) -> bool,
-    FDismiss: FnMut() -> Result<(), String>,
+    FDismiss: FnMut() -> store::DismissOfflineOutcome,
+    FRunning: FnMut() -> bool,
     FLaunch: FnMut() -> ExitCode,
     FLaunchFeedback: FnMut(u64) -> ExitCode,
 {
@@ -308,10 +317,13 @@ where
             if try_post(store::STORE_ACTION_DISMISS) {
                 return ExitCode::SUCCESS;
             }
-            if dismiss_offline().is_ok() {
+            let outcome = dismiss_offline();
+            if outcome.queued_action {
                 let _ = try_post(store::STORE_ACTION_WAKE);
                 ExitCode::SUCCESS
-            } else if try_post(store::STORE_ACTION_DISMISS) {
+            } else if try_post(store::STORE_ACTION_DISMISS)
+                || (outcome.saved_cache && !instance_running())
+            {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
@@ -327,6 +339,28 @@ where
     }
 }
 
+fn single_instance_mutex_name() -> &'static str {
+    if crate::mock::enabled() {
+        "Local\\RogMouseCtl_Mock_SingleInstance"
+    } else {
+        SINGLE_INSTANCE_MUTEX
+    }
+}
+
+fn other_instance_running_named(mutex_name: &str) -> bool {
+    let name = win32::to_wide(mutex_name);
+    let handle = unsafe { win32::CreateMutexW(std::ptr::null_mut(), 1, name.as_ptr()) };
+    if handle.is_null() {
+        return true;
+    }
+    let already = unsafe { win32::GetLastError() } == ERROR_ALREADY_EXISTS;
+    if !already {
+        unsafe { win32::ReleaseMutex(handle) };
+    }
+    unsafe { win32::CloseHandle(handle) };
+    already
+}
+
 /// 处理通知按钮触发的协议回调：更新动作在后台执行，反馈通知直达对应反馈详情页。
 fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
     dispatch_notification_action_with(
@@ -334,6 +368,7 @@ fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
         post_store_action,
         post_feedback_open,
         store::dismiss_offline,
+        || other_instance_running_named(single_instance_mutex_name()),
         || run_gui(GuiLaunch::UpdateNowBackground),
         |number| run_gui(GuiLaunch::OpenFeedback(number)),
     )
@@ -416,11 +451,7 @@ fn wake_existing() -> bool {
 }
 
 fn check_single_instance(launch: GuiLaunch) -> Instance {
-    check_instance_named(if crate::mock::enabled() {
-        "Local\\RogMouseCtl_Mock_SingleInstance"
-    } else {
-        SINGLE_INSTANCE_MUTEX
-    }, launch, wake_existing)
+    check_instance_named(single_instance_mutex_name(), launch, wake_existing)
 }
 
 fn check_instance_named(mutex_name: &str, launch: GuiLaunch, activate: impl FnOnce() -> bool) -> Instance {
@@ -1089,6 +1120,7 @@ mod launch_tests {
             },
             |_| unreachable!(),
             || unreachable!(),
+            || unreachable!(),
             || {
                 let dup = check_instance_named(&name, GuiLaunch::UpdateNowBackground, || {
                     panic!("background update handoff must not activate window")
@@ -1117,6 +1149,65 @@ mod launch_tests {
         assert_eq!(direct_posts.get(), 2);
         // 持久化成功后仅发送纯唤醒信号 STORE_ACTION_WAKE，不再发送重复的 UpdateNow。
         assert_eq!(wake_posts.get(), 1);
+
+        // F7 回归：仅离线缓存写成功、动作队列写失败时，若有主实例在运行且直投 DISMISS 失败，
+        // 绝不得误发 WAKE 或假装成功，必须返回 FAILURE；若确实无运行实例则允许按缓存成功返回。
+        let dismiss_msgs = std::cell::RefCell::new(Vec::new());
+        let partial_running = dispatch_notification_action_with(
+            NotificationAction::Dismiss,
+            |msg| {
+                dismiss_msgs.borrow_mut().push(msg);
+                false
+            },
+            |_| unreachable!(),
+            || store::DismissOfflineOutcome {
+                queued_action: false,
+                saved_cache: true,
+            },
+            || other_instance_running_named(&name),
+            || unreachable!(),
+            |_| unreachable!(),
+        );
+        assert_eq!(partial_running, ExitCode::FAILURE);
+        assert_eq!(*dismiss_msgs.borrow(), vec![store::STORE_ACTION_DISMISS, store::STORE_ACTION_DISMISS]);
+
+        // 队列写失败但二次直投 DISMISS 成功时，主实例内存已同步，返回 SUCCESS。
+        let second_ok = Cell::new(0usize);
+        let synced_direct = dispatch_notification_action_with(
+            NotificationAction::Dismiss,
+            |msg| {
+                assert_eq!(msg, store::STORE_ACTION_DISMISS);
+                let n = second_ok.get() + 1;
+                second_ok.set(n);
+                n == 2
+            },
+            |_| unreachable!(),
+            || store::DismissOfflineOutcome {
+                queued_action: false,
+                saved_cache: true,
+            },
+            || true,
+            || unreachable!(),
+            |_| unreachable!(),
+        );
+        assert_eq!(synced_direct, ExitCode::SUCCESS);
+
+        // 真正冷启动（无运行实例）且缓存写成功时，返回 SUCCESS。
+        drop(owner);
+        assert!(!other_instance_running_named(&name));
+        let cold_cache_only = dispatch_notification_action_with(
+            NotificationAction::Dismiss,
+            |_| false,
+            |_| unreachable!(),
+            || store::DismissOfflineOutcome {
+                queued_action: false,
+                saved_cache: true,
+            },
+            || other_instance_running_named(&name),
+            || unreachable!(),
+            |_| unreachable!(),
+        );
+        assert_eq!(cold_cache_only, ExitCode::SUCCESS);
 
         // 反馈通知在无 HWND 时同样可靠持久化 OpenFeedback(day, 18) 且仅发纯唤醒信号。
         let fb_saved = Cell::new(None);

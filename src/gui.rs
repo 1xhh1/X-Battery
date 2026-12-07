@@ -2708,7 +2708,6 @@ pub fn run(
     let store_min = Rc::clone(&store_updates);
     let signal_min = Arc::clone(&signal);
     let store_e = Rc::clone(&store_updates);
-    let feedback_dialog_min = Rc::clone(&feedback_dialog);
     let pending_feedback_open_min = Rc::clone(&pending_feedback_open);
     let pending_feedback_open_e = Rc::clone(&pending_feedback_open);
     let sender_min = sender;
@@ -2777,7 +2776,6 @@ pub fn run(
                         && !feedback_poll_in_flight.swap(true, Ordering::AcqRel)
                     {
                         feedback_next_poll.set(now + std::time::Duration::from_secs(45 * 60));
-                        let active_number = feedback_dialog_min.active_thread_number();
                         let shared_fb = Arc::clone(&shared_language);
                         let in_flight = Arc::clone(&feedback_poll_in_flight);
                         let notify_sender = sender_min;
@@ -2792,7 +2790,7 @@ pub fn run(
                                 }
                                 let _guard = ResetOnDrop(in_flight);
                                 let outcome =
-                                    crate::feedback::client::poll_unread_replies(active_number);
+                                    crate::feedback::client::poll_unread_replies();
                                 let changed = {
                                     let mut s = lock_shared(&shared_fb);
                                     let prev = s.feedback_unread;
@@ -2803,7 +2801,7 @@ pub fn run(
                                     notify_sender.notice();
                                 }
                                 if crate::notifications::supported() {
-                                    for item in outcome.new_notices.into_iter().take(3) {
+                                    for item in outcome.new_notices {
                                         match crate::notifications::show_feedback_reply(
                                             item.number,
                                             &item.device_name,

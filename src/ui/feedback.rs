@@ -3407,15 +3407,6 @@ impl Dialog {
         self.controls.pending_open_issue.set(None);
         self.show_mode(owner, Vec::new(), dark, false, true);
     }
-    pub fn active_thread_number(&self) -> Option<u64> {
-        if !self.controls.window.visible() {
-            return None;
-        }
-        let s = self.controls.state.borrow();
-        (s.view == View::Thread)
-            .then(|| s.current.as_ref().and_then(|entry| entry.number))
-            .flatten()
-    }
     pub fn take_unread_update(&self) -> Option<usize> {
         self.controls.unread_update.take()
     }
