@@ -218,26 +218,75 @@ impl NotificationAction {
     }
 }
 
-/// 处理通知按钮触发的协议回调：向已在后台运行的主窗口发送消息，不强行唤起主界面。
-fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
+fn post_store_action(code: usize) -> bool {
     let hwnd = existing_window();
-    if !hwnd.is_null() {
-        let code = match action {
-            NotificationAction::UpdateNow => store::STORE_ACTION_UPDATE_NOW,
-            NotificationAction::Dismiss => store::STORE_ACTION_DISMISS,
-        };
-        unsafe {
-            let _ = win32::PostMessageW(hwnd, store::WM_STORE_ACTION, code, 0);
-        }
+    !hwnd.is_null() && unsafe { win32::PostMessageW(hwnd, store::WM_STORE_ACTION, code, 0) != 0 }
+}
+
+/// 当协议进程撞上已有实例（但对方可能刚拿到互斥锁、尚未创建主窗口）时的可靠交接：
+/// 优先直接投递窗口消息；窗口未就绪或投递失败时，必须持久化待处理动作并确认成功，否则返回失败码。
+fn handoff_already_running_update_with<FPost, FSave>(
+    mut try_post: FPost,
+    mut persist_pending: FSave,
+) -> ExitCode
+where
+    FPost: FnMut(usize) -> bool,
+    FSave: FnMut(store::PendingAction) -> Result<(), String>,
+{
+    if try_post(store::STORE_ACTION_UPDATE_NOW) {
+        return ExitCode::SUCCESS;
+    }
+    if persist_pending(store::PendingAction::UpdateNow(store::local_day())).is_ok() {
+        let _ = try_post(store::STORE_ACTION_UPDATE_NOW);
+        ExitCode::SUCCESS
+    } else if try_post(store::STORE_ACTION_UPDATE_NOW) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn dispatch_notification_action_with<FPost, FDismiss, FLaunch>(
+    action: NotificationAction,
+    mut try_post: FPost,
+    mut dismiss_offline: FDismiss,
+    mut launch_update_bg: FLaunch,
+) -> ExitCode
+where
+    FPost: FnMut(usize) -> bool,
+    FDismiss: FnMut() -> Result<(), String>,
+    FLaunch: FnMut() -> ExitCode,
+{
+    let code = match action {
+        NotificationAction::UpdateNow => store::STORE_ACTION_UPDATE_NOW,
+        NotificationAction::Dismiss => store::STORE_ACTION_DISMISS,
+    };
+    if try_post(code) {
         return ExitCode::SUCCESS;
     }
     match action {
-        NotificationAction::UpdateNow => run_gui(GuiLaunch::UpdateNowBackground),
+        NotificationAction::UpdateNow => launch_update_bg(),
         NotificationAction::Dismiss => {
-            store::dismiss_offline();
-            ExitCode::SUCCESS
+            if dismiss_offline().is_ok() {
+                let _ = try_post(store::STORE_ACTION_DISMISS);
+                ExitCode::SUCCESS
+            } else if try_post(store::STORE_ACTION_DISMISS) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
+}
+
+/// 处理通知按钮触发的协议回调：向已在后台运行的主窗口发送消息，不强行唤起主界面。
+fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
+    dispatch_notification_action_with(
+        action,
+        post_store_action,
+        store::dismiss_offline,
+        || run_gui(GuiLaunch::UpdateNowBackground),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,17 +402,10 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
         Instance::Owner(g) => Some(g),
         Instance::AlreadyRunning { .. } => {
             if launch == GuiLaunch::UpdateNowBackground {
-                let hwnd = existing_window();
-                if !hwnd.is_null() {
-                    unsafe {
-                        let _ = win32::PostMessageW(
-                            hwnd,
-                            store::WM_STORE_ACTION,
-                            store::STORE_ACTION_UPDATE_NOW,
-                            0,
-                        );
-                    }
-                }
+                return handoff_already_running_update_with(
+                    post_store_action,
+                    store::save_pending_action,
+                );
             }
             return ExitCode::SUCCESS;
         }
@@ -942,5 +984,65 @@ mod launch_tests {
         assert!(matches!(owner, Instance::Owner(_)));
         let duplicate = check_instance_named(&name, GuiLaunch::Manual, || false);
         assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
+    }
+
+    #[test]
+    fn update_notification_handoff_persists_or_fails_when_owner_has_no_hwnd_yet() {
+        // 复现真实竞态：主实例已拿到命名互斥锁，但尚未创建主窗口（无 HWND）。
+        let name = mutex_name("handoff_no_hwnd");
+        let owner = check_instance_named(&name, GuiLaunch::Manual, || panic!("unexpected activation"));
+        assert!(matches!(owner, Instance::Owner(_)));
+
+        let persisted = Cell::new(None);
+        let posts = Cell::new(0usize);
+        let code = dispatch_notification_action_with(
+            NotificationAction::UpdateNow,
+            |_| {
+                posts.set(posts.get() + 1);
+                false
+            },
+            || unreachable!(),
+            || {
+                let dup = check_instance_named(&name, GuiLaunch::UpdateNowBackground, || {
+                    panic!("background update handoff must not activate window")
+                });
+                assert!(matches!(dup, Instance::AlreadyRunning { activated: false }));
+                handoff_already_running_update_with(
+                    |_| {
+                        posts.set(posts.get() + 1);
+                        false
+                    },
+                    |action| {
+                        persisted.set(Some(action));
+                        Ok(())
+                    },
+                )
+            },
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(matches!(persisted.get(), Some(store::PendingAction::UpdateNow(_))));
+        assert!(posts.get() >= 2);
+
+        // 若窗口未就绪且持久化也失败，不得静默返回 SUCCESS。
+        let failed = handoff_already_running_update_with(|_| false, |_| Err("disk full".into()));
+        assert_eq!(failed, ExitCode::FAILURE);
+
+        // 窗口已就绪且投递成功时，无需走持久化兜底。
+        let posted = Cell::new(0usize);
+        let saved = Cell::new(0usize);
+        let ok = handoff_already_running_update_with(
+            |msg| {
+                assert_eq!(msg, store::STORE_ACTION_UPDATE_NOW);
+                posted.set(posted.get() + 1);
+                true
+            },
+            |_| {
+                saved.set(saved.get() + 1);
+                Ok(())
+            },
+        );
+        assert_eq!(ok, ExitCode::SUCCESS);
+        assert_eq!(posted.get(), 1);
+        assert_eq!(saved.get(), 0);
     }
 }

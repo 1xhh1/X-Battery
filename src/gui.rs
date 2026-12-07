@@ -2199,6 +2199,7 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
     }
     let signal = Arc::new(Signal::new(cfg.refresh_interval_sec));
     let store_updates = Rc::new(StoreUpdates::new(hwnd));
+    store_updates.controller.consume_pending_action();
     if start_update {
         store_updates.controller.request_update();
     }

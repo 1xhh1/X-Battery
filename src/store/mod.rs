@@ -3,8 +3,8 @@ mod state;
 pub mod restart;
 
 use api::{Api, Completion, Pending};
-use state::{local_day, CheckKind, Record, State};
-pub use state::{Failure, InstallProgress, InstallStage, Phase, View};
+use state::{CheckKind, Record, State};
+pub use state::{local_day, Failure, InstallProgress, InstallStage, Phase, View};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -20,6 +20,31 @@ pub const RESTART_BACKGROUND_ARG: &str = "--updated-background";
 pub const WM_STORE_ACTION: u32 = 0x8000 + 0x41;
 pub const STORE_ACTION_UPDATE_NOW: usize = 1;
 pub const STORE_ACTION_DISMISS: usize = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingAction {
+    UpdateNow(u32),
+    Dismiss(u32),
+}
+
+impl PendingAction {
+    fn encode(self) -> String {
+        match self {
+            Self::UpdateNow(day) => format!("update-now:{day}"),
+            Self::Dismiss(day) => format!("dismiss:{day}"),
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let (kind, day) = text.trim().split_once(':')?;
+        let day = day.parse::<u32>().ok()?;
+        match kind {
+            "update-now" => Some(Self::UpdateNow(day)),
+            "dismiss" => Some(Self::Dismiss(day)),
+            _ => None,
+        }
+    }
+}
 /// Windows `RegisterApplicationRestart` 要求进程至少运行满 60 秒才允许系统在更新后自动重启。
 const RESTART_MIN_UPTIME: Duration = Duration::from_secs(60);
 /// 商店安装接口返回 `Completed` 后，给 Windows Restart Manager / AppX 部署服务预留的关闭接管窗口；
@@ -36,6 +61,7 @@ struct Inner {
 pub struct Controller {
     hwnd: crate::win32::Handle,
     path: PathBuf,
+    pending_action_path: PathBuf,
     inner: RefCell<Inner>,
     api: RefCell<Option<Api>>,
     in_api: Cell<bool>,
@@ -47,6 +73,31 @@ pub struct Controller {
 
 fn cache_path() -> PathBuf {
     crate::paths::cache_dir().join("store-updates.json")
+}
+
+fn pending_action_path() -> PathBuf {
+    crate::paths::cache_dir().join("store-pending-action.txt")
+}
+
+fn save_pending_action_at(path: &std::path::Path, action: PendingAction) -> Result<(), String> {
+    crate::paths::write_atomic(path, action.encode().as_bytes())
+}
+
+fn take_pending_action_at(path: &std::path::Path) -> Option<PendingAction> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) if text.len() <= 64 => text,
+        Ok(_) => {
+            let _ = std::fs::remove_file(path);
+            return None;
+        }
+        Err(_) => return None,
+    };
+    let _ = std::fs::remove_file(path);
+    PendingAction::parse(&text)
+}
+
+pub fn save_pending_action(action: PendingAction) -> Result<(), String> {
+    save_pending_action_at(&pending_action_path(), action)
 }
 
 fn installed_version_key(supported: bool) -> String {
@@ -80,21 +131,29 @@ fn save_record(path: &std::path::Path, record: &Record) {
     }
 }
 
-fn dismiss_offline_at(path: &std::path::Path, version: &str, day: u32) {
+fn dismiss_offline_at(path: &std::path::Path, version: &str, day: u32) -> Result<(), String> {
     let mut record = load_record(path, version);
     record.dismissed_day = Some(day);
-    save_record(path, &record);
+    let bytes = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
+    crate::paths::write_atomic(path, &bytes)
 }
 
-/// 主程序未运行时点击通知里的「稍后」按钮，直接持久化当日抑制记录而无需启动 GUI。
-pub fn dismiss_offline() {
+/// 主程序未运行时点击通知里的「稍后」按钮，直接持久化当日抑制记录与待处理交接动作。
+pub fn dismiss_offline() -> Result<(), String> {
+    let day = local_day();
+    let pending = save_pending_action(PendingAction::Dismiss(day));
     let supported = crate::autostart::is_packaged() && !crate::mock::enabled();
     if !supported {
-        return;
+        return pending;
     }
     let path = cache_path();
     let version = installed_version_key(true);
-    dismiss_offline_at(&path, &version, local_day());
+    let cache = dismiss_offline_at(&path, &version, day);
+    if cache.is_ok() || pending.is_ok() {
+        Ok(())
+    } else {
+        cache.and(pending)
+    }
 }
 
 impl Controller {
@@ -110,6 +169,7 @@ impl Controller {
         Self {
             hwnd: std::ptr::null_mut(),
             path: PathBuf::new(),
+            pending_action_path: PathBuf::new(),
             inner: RefCell::new(Inner {
                 state: State::new(
                     Record::default().for_version(crate::gui::APP_VERSION),
@@ -131,11 +191,13 @@ impl Controller {
     pub fn new(hwnd: crate::win32::Handle) -> Self {
         let supported = crate::autostart::is_packaged() && !crate::mock::enabled();
         let path = cache_path();
+        let pending_action_path = pending_action_path();
         let version = installed_version_key(supported);
         let record = load_record(&path, &version);
         Self {
             hwnd,
             path,
+            pending_action_path,
             inner: RefCell::new(Inner {
                 state: State::new(record, supported),
                 pending: None,
@@ -405,11 +467,39 @@ impl Controller {
         inner.state.pending_update = false;
     }
 
+    /// 消费通知协议进程在主窗口尚未就绪时持久化留下的待处理动作。
+    pub fn consume_pending_action(&self) {
+        if self.pending_action_path.as_os_str().is_empty()
+            || self.inner.borrow().state.phase == Phase::Unsupported
+        {
+            return;
+        }
+        let Some(action) = take_pending_action_at(&self.pending_action_path) else {
+            return;
+        };
+        match action {
+            PendingAction::UpdateNow(day) => {
+                if day == local_day() {
+                    self.request_update();
+                }
+            }
+            PendingAction::Dismiss(day) => {
+                let mut inner = self.inner.borrow_mut();
+                if inner.state.record.dismissed_day.is_none_or(|prev| day >= prev) {
+                    inner.state.dismiss(day);
+                    drop(inner);
+                    self.save();
+                }
+            }
+        }
+    }
+
     pub fn tick(&self, auto_check_enabled: bool) -> bool {
         if self.in_api.get() {
             return false;
         }
         let before = self.view();
+        self.consume_pending_action();
         let pending = self.inner.borrow_mut().pending.take();
         if let Some(pending) = pending {
             self.in_api.set(true);
@@ -613,12 +703,50 @@ mod tests {
         cached.notified_day = Some(20261207);
         save_record(&path, &cached);
 
-        dismiss_offline_at(&path, "1.5.10", 20261207);
+        dismiss_offline_at(&path, "1.5.10", 20261207).unwrap();
         let reloaded = load_record(&path, "1.5.10");
         let _ = std::fs::remove_file(&path);
 
         assert!(reloaded.available);
         assert_eq!(reloaded.dismissed_day, Some(20261207));
         assert_eq!(reloaded.notified_day, Some(20261207));
+    }
+
+    #[test]
+    fn pending_action_handoff_roundtrips_and_consumes_in_controller() {
+        let path = std::env::temp_dir().join(format!(
+            "xbattery-store-pending-action-{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let today = local_day();
+
+        save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
+        let mut controller = Controller::for_test_phase(Phase::Checking);
+        controller.pending_action_path = path.clone();
+        controller.consume_pending_action();
+        assert!(!path.exists());
+        assert!(controller.inner.borrow().state.pending_update);
+        assert_eq!(controller.inner.borrow().state.check_kind, CheckKind::BeforeUpdate);
+
+        // 旧日期的 UpdateNow 不应被误触发；同日 Dismiss 应写入状态并清理待处理文件。
+        save_pending_action_at(&path, PendingAction::UpdateNow(20200101)).unwrap();
+        let mut stale = Controller::for_test_phase(Phase::Idle);
+        stale.pending_action_path = path.clone();
+        stale.consume_pending_action();
+        assert!(!path.exists());
+        assert!(!stale.inner.borrow().state.pending_update);
+
+        save_pending_action_at(&path, PendingAction::Dismiss(today)).unwrap();
+        let mut dismiss_ctrl = Controller::for_test_phase(Phase::Available);
+        dismiss_ctrl.path = std::env::temp_dir().join(format!(
+            "xbattery-store-pending-cache-{}.json",
+            std::process::id()
+        ));
+        dismiss_ctrl.pending_action_path = path.clone();
+        dismiss_ctrl.consume_pending_action();
+        let _ = std::fs::remove_file(&dismiss_ctrl.path);
+        assert!(!path.exists());
+        assert_eq!(dismiss_ctrl.inner.borrow().state.record.dismissed_day, Some(today));
     }
 }
