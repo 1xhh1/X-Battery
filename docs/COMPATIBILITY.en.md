@@ -4,6 +4,13 @@
 
 Upstream records, validation limits and admission criteria are in [Adaptation evidence and validation](PROTOCOLS.en.md#adaptation-evidence-and-validation). Implementation, synthetic tests, upstream hardware observations and this project's hardware validation are distinct evidence levels.
 
+## ATK / VXE mice (CompX `0xFF02` and `0xFF05` V2 expansion)
+
+- **CompX `0xFF02` (17-byte)**: Adds MIT-licensed `atk-control` runtime CID/MID and sensor mappings including `ATK A9 Ultimate` (`1,3`, `PAW3950Ultra` 10–42000 DPI, up to 8000 Hz on `373B:11B6 / 11D9`), `ATK MAD R / MAJOR / MAJOR+ / Ultra`, `VXE R1 Pro / Pro Max / Ultra`, and the `ATK F1 / X1 / Z1 / U2 / A9` series. `ATK F1 V3 Ultimate+` (`1,62`) resolves its model name only; DPI reads/writes remain disabled until its sensor encoding is hardware-confirmed.
+- **ATK `0xFF05` V2 (64-byte)**: Extends `373B:1216` to `373B:11DC` (8K NANO receiver) and wired `373B:1264 / 124C`, adding dongle online checks (`0x81`), charging (`0x0F`), millivolt parsing (`0x07`), runtime identity (`0x4A`), and readback-verified DPI stage and polling-rate writes (`0x17 / 0x02 / 0x09 / 0x01`) for sensor-confirmed `ATK Dragonfly A9 Pro Max 2.0` (`2,1 / 2,14 / 2,27`) and `VXE R1 NK` (`2,8`). `ATK A9 Plus 3.0` (`2,34`) and `VXE Dragonfly R2` (`2,19`) remain read-only until their sensors are confirmed, and `373B:1216` caps polling rate at 1000 Hz.
+
+Synthetic protocol and boundary regressions pass locally. Upstream hardware captures back `ATK A9 Ultimate`, `ATK MAD R+`, `VXE R1 Pro`, and `ATK Dragonfly A9 Pro Max 2.0`, while local hardware acceptance, sleep/wake behavior, multi-receiver setups, and official-driver coexistence remain to be verified on physical devices.
+
 ## Inphic IN9
 
 Adds receiver `248A:5B2F / MI_01 Col04 / FF00:0001`, using only 33-byte Feature Report `0C`. Input/output capacities must be zero, with a descriptor-proven sole Feature ID. Discovery publishes the device before background refresh-and-read operations validate the `M9094` model signature. Sequences are isolated per instance; each round permits one retry with a new sequence. Successful queries are spaced at least ten seconds apart, with failed rounds backing off up to sixty seconds.

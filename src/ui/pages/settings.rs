@@ -562,21 +562,33 @@ fn settings_about(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         23.0, true, t.text, Align::Left);
     let version = format!("v{}", d.version);
     let version_w = p.measure(&version, 13.0, true).0 + 20.0;
-    let badge = R::new(brand_x + brand_w + 12.0, y + 4.0, version_w, 28.0);
+    let badge = R::new(brand_x + brand_w + 10.0, y + 5.0, version_w, 26.0);
     p.round(badge, 7.0, t.accent_soft);
     p.text(&version, badge, 13.0, true, t.accent, Align::Center);
-    let check_label = tr("检查更新", "Check for updates");
-    let check_w = (p.measure(check_label, 12.0, false).0 + 30.0).max(86.0);
-    let check = R::new(badge.right() + 10.0, y, check_w, 36.0);
+    // 将“检查更新”按钮右对齐到页头右侧，与下方卡片右缘对齐并和图标垂直居中。
+    let mut tagline_right = x + w;
     if d.store.phase != crate::store::Phase::Unsupported {
+        let check_label = if d.store.phase.busy() {
+            if matches!(d.store.phase, crate::store::Phase::Checking) {
+                tr("检查中…", "Checking…")
+            } else {
+                tr("更新中…", "Updating…")
+            }
+        } else {
+            tr("检查更新", "Check for updates")
+        };
+        let check_w = (p.measure(check_label, 12.0, false).0 + 28.0).max(88.0);
+        let check = R::new(x + w - check_w, logo.cy() - 17.0, check_w, 34.0);
         if d.store.phase.busy() {
+            p.card(check, 8.0, sunken, t.border);
             p.text(check_label, check, 12.0, false, t.text3, Align::Center);
         } else {
             draw_button(p, ui, check, check_label, Act::CheckUpdate, false);
         }
+        tagline_right = (check.x - 16.0).max(brand_x + 120.0);
     }
     p.text(tr("所有设备的电量，一眼就好。", "Battery levels at a glance."),
-        R::new(brand_x, y + 36.0, w - (brand_x - x), 19.0),
+        R::new(brand_x, y + 36.0, (tagline_right - brand_x).max(80.0), 19.0),
         12.0, false, t.text2, Align::Left);
 
     let row_h = 74.0;

@@ -645,7 +645,7 @@ pub fn communication_group(target: &Target) -> String {
 
 pub fn has_configuration(backend: BackendId) -> bool {
     matches!(backend, BackendId::Logitech | BackendId::Rapoo | BackendId::Razer | BackendId::CompX
-        | BackendId::Dareu | BackendId::MchoseMouse | BackendId::Aula | BackendId::GearHub
+        | BackendId::AtkNano | BackendId::Dareu | BackendId::MchoseMouse | BackendId::Aula | BackendId::GearHub
         | BackendId::PageCommand | BackendId::SteelSeriesMouse | BackendId::CorsairMouse)
 }
 
@@ -782,6 +782,7 @@ pub fn set_dpi(target: &Target, dpi: u16) -> Result<(), String> {
         BackendId::Rog => rog::Rog.set_dpi(&api, target, dpi),
         BackendId::Logitech => logitech::Logitech.set_dpi(&api, target, dpi),
         BackendId::CompX => compx::CompX.set_dpi(&api, target, dpi),
+        BackendId::AtkNano => atk_nano::AtkNano.set_dpi(&api, target, dpi),
         BackendId::Razer => razer::Razer.set_dpi(&api, target, dpi),
         BackendId::SteelSeriesMouse => steelseries_mouse::SteelSeriesMouse.set_dpi(&api, target, dpi),
         BackendId::CorsairMouse => corsair_mouse::CorsairMouse.set_dpi(&api, target, dpi),
@@ -794,6 +795,7 @@ pub fn set_dpi_stage(target: &Target, stage: crate::device::DpiStage, context: c
     match target.backend {
         BackendId::Logitech => logitech::Logitech.set_dpi_stage(&api, target, stage, context),
         BackendId::CompX => compx::CompX.set_dpi_stage(&api, target, stage, context),
+        BackendId::AtkNano => atk_nano::AtkNano.set_dpi_stage(&api, target, stage, context),
         BackendId::Razer => razer::Razer.set_dpi_stage(&api, target, stage, context),
         BackendId::Rapoo => rapoo::Rapoo.set_dpi_stage(&api, target, stage, context),
         BackendId::Dareu => dareu::Dareu.set_dpi_stage(&api, target, stage, context),
@@ -809,6 +811,7 @@ pub fn edit_dpi_stage(target: &Target, stage: crate::device::DpiStage, context: 
     let api = HidApi::load()?;
     match target.backend {
         BackendId::CompX => compx::CompX.edit_dpi_stage(&api, target, stage, context, expected_y, x, y),
+        BackendId::AtkNano => atk_nano::AtkNano.edit_dpi_stage(&api, target, stage, context, expected_y, x, y),
         BackendId::Razer => razer::Razer.edit_dpi_stage(&api, target, stage, context, expected_y, x, y),
         BackendId::Rapoo => rapoo::Rapoo.edit_dpi_stage(&api, target, stage, context, expected_y, x, y),
         _ => Err("设备不支持 DPI 档位编辑".into()),
@@ -835,6 +838,7 @@ pub fn set_polling_rate(target: &Target, hz: u16) -> Result<(), String> {
     let api = HidApi::load()?;
     match target.backend {
         BackendId::CompX => compx::CompX.set_polling_rate(&api, target, hz),
+        BackendId::AtkNano => atk_nano::AtkNano.set_polling_rate(&api, target, hz),
         BackendId::Logitech => logitech::Logitech.set_polling_rate(&api, target, hz),
         BackendId::Razer => razer::Razer.set_polling_rate(&api, target, hz),
         BackendId::Rapoo => rapoo::Rapoo.set_polling_rate(&api, target, hz),

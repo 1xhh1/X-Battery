@@ -233,6 +233,25 @@ pub fn dialog(painter: &mut Painter, ui: &mut Ui, width: f32, height: f32) {
     }
 }
 
+fn format_last_checked(day: u32) -> String {
+    format!(
+        "{} {:04}-{:02}-{:02}",
+        text("最近成功检查：", "Last successful check:"),
+        day / 10000,
+        day / 100 % 100,
+        day % 100
+    )
+}
+
+/// 根据测量宽度估算说明文字换行高度，避免卡片内出现多余空白。
+fn estimate_desc_height(text_w: f32, line_w: f32) -> f32 {
+    if line_w <= 0.0 {
+        return 0.0;
+    }
+    let lines = ((line_w * 1.08) / text_w.max(60.0)).ceil().clamp(1.0, 4.0);
+    lines * 18.0
+}
+
 pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool) -> f32 {
     if view.phase == Phase::Unsupported {
         return 0.0;
@@ -241,74 +260,186 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
     let controls = actions(view, home);
     let description = description(view);
     let progress = progress_bar(view);
+    let checked = (!home).then_some(view.last_checked_day).flatten().map(format_last_checked);
     let text_width = (area.w - 36.0).max(100.0);
-    let progress_y = area.y + if description.is_empty() { 50.0 } else { 78.0 };
-    let mut control_rects = Vec::new();
-    let mut control_x = area.x + 18.0;
-    let mut control_y = if progress.is_some() {
-        progress_y + 28.0
+    let title_str = title(view);
+    let title_color = if view.failure.is_some() {
+        theme.warn
     } else {
-        area.y + if description.is_empty() { 55.0 } else { 111.0 }
+        theme.text
     };
-    for (label, action, primary) in controls {
-        let width = (painter.measure(label, 12.5, primary).0 + 28.0)
-            .max(72.0)
-            .min(text_width);
-        if control_x > area.x + 18.0 && control_x + width > area.right() - 18.0 {
-            control_x = area.x + 18.0;
-            control_y += 44.0;
+    let status_dot = if view.failure.is_some() {
+        Some(theme.warn)
+    } else if view.phase == Phase::Available {
+        Some(theme.accent)
+    } else {
+        None
+    };
+
+    // 关于页在无说明、无进度条且至多一个操作按钮时（如“暂无可用更新”），采用紧凑单行布局，
+    // 与下方“项目主页”卡片高度和视觉节奏保持一致。
+    if !home && description.is_empty() && progress.is_none() && controls.len() <= 1 {
+        let height = 74.0;
+        let card = R::new(area.x, area.y, area.w, height);
+        painter.card(card, 10.0, theme.card, theme.border);
+        let mut right_edge = card.right() - 18.0;
+        if let Some((label, action, primary)) = controls.into_iter().next() {
+            let btn_w = (painter.measure(label, 12.5, primary).0 + 26.0)
+                .max(76.0)
+                .min(text_width * 0.5);
+            let btn = R::new(card.right() - 18.0 - btn_w, card.cy() - 16.0, btn_w, 32.0);
+            button(painter, ui, btn, label, primary, action);
+            right_edge = btn.x - 16.0;
         }
-        let rect = R::new(control_x, control_y, width, 34.0);
-        control_rects.push((rect, label, action, primary));
-        control_x += width + 10.0;
-    }
-    let height = if control_rects.is_empty() {
-        if progress.is_some() {
-            progress_y - area.y + 34.0
-        } else if description.is_empty() {
-            56.0
+        let left_w = (right_edge - (card.x + 18.0)).max(60.0);
+        if let Some(ref checked_text) = checked {
+            painter.text(
+                title_str,
+                R::new(card.x + 18.0, card.y + 15.0, left_w, 22.0),
+                14.0,
+                true,
+                title_color,
+                Align::Left,
+            );
+            painter.text(
+                checked_text,
+                R::new(card.x + 18.0, card.y + 41.0, left_w, 18.0),
+                12.0,
+                false,
+                theme.text3,
+                Align::Left,
+            );
         } else {
-            112.0
+            painter.text(
+                title_str,
+                R::new(card.x + 18.0, card.y, left_w, height),
+                14.0,
+                true,
+                title_color,
+                Align::Left,
+            );
         }
+        return height;
+    }
+
+    let dot_offset = if status_dot.is_some() { 15.0 } else { 0.0 };
+    let title_w = painter.measure(title_str, 14.0, true).0 + dot_offset;
+    let checked_w = checked
+        .as_deref()
+        .map(|s| painter.measure(s, 11.5, false).0 + 4.0)
+        .unwrap_or(0.0);
+    let inline_checked = checked.is_some() && title_w + 16.0 + checked_w <= text_width;
+
+    let desc_h = if description.is_empty() {
+        0.0
     } else {
-        control_y - area.y + 52.0
+        estimate_desc_height(text_width, painter.measure(&description, 12.0, false).0)
     };
+    let title_y = area.y + 15.0;
+    let desc_y = title_y + 25.0;
+    let mut cursor_y = if desc_h > 0.0 {
+        desc_y + desc_h
+    } else {
+        title_y + 22.0
+    };
+    let progress_y = if progress.is_some() {
+        let py = cursor_y + 10.0;
+        cursor_y = py + 20.0;
+        Some(py)
+    } else {
+        None
+    };
+
+    let mut control_rects = Vec::new();
+    if !controls.is_empty() {
+        let mut control_x = area.x + 18.0;
+        let mut control_y = cursor_y + 14.0;
+        for (label, action, primary) in controls {
+            let width = (painter.measure(label, 12.5, primary).0 + 26.0)
+                .max(72.0)
+                .min(text_width);
+            if control_x > area.x + 18.0 && control_x + width > area.right() - 18.0 {
+                control_x = area.x + 18.0;
+                control_y += 40.0;
+            }
+            let rect = R::new(control_x, control_y, width, 32.0);
+            control_rects.push((rect, label, action, primary));
+            control_x += width + 8.0;
+        }
+        cursor_y = control_y + 32.0;
+    }
+
+    let stacked_checked_y = if checked.is_some() && !inline_checked {
+        let y = cursor_y + 10.0;
+        cursor_y = y + 16.0;
+        Some(y)
+    } else {
+        None
+    };
+
+    let height = (cursor_y - area.y + 16.0).max(58.0);
     let card = R::new(area.x, area.y, area.w, height);
     painter.card(
         card,
-        12.0,
+        10.0,
         theme.card,
-        if home { theme.accent } else { theme.border },
+        if home || view.phase == Phase::Available {
+            theme.accent
+        } else {
+            theme.border
+        },
     );
+    if let Some(dot_color) = status_dot {
+        painter.round(
+            R::new(card.x + 18.0, title_y + 7.0, 8.0, 8.0),
+            4.0,
+            dot_color,
+        );
+    }
+    let title_box_w = if inline_checked {
+        (text_width - checked_w - 12.0).max(80.0)
+    } else {
+        text_width
+    };
     painter.text(
-        title(view),
-        R::new(card.x + 18.0, card.y + 14.0, text_width, 25.0),
+        title_str,
+        R::new(card.x + 18.0 + dot_offset, title_y, (title_box_w - dot_offset).max(60.0), 22.0),
         14.0,
         true,
-        if view.failure.is_some() {
-            theme.warn
-        } else {
-            theme.text
-        },
+        title_color,
         Align::Left,
     );
-    painter.text_wrap(
-        &description,
-        R::new(card.x + 18.0, card.y + 43.0, text_width, if progress.is_some() { 30.0 } else { 56.0 }),
-        12.0,
-        theme.text2,
-    );
-    if let Some((ratio, label)) = progress {
+    if inline_checked {
+        if let Some(ref checked_text) = checked {
+            painter.text(
+                checked_text,
+                R::new(card.right() - 18.0 - checked_w, title_y + 2.0, checked_w, 18.0),
+                11.5,
+                false,
+                theme.text3,
+                Align::Right,
+            );
+        }
+    }
+    if desc_h > 0.0 {
+        painter.text_wrap(
+            &description,
+            R::new(card.x + 18.0, desc_y, text_width, desc_h + 2.0),
+            12.0,
+            theme.text2,
+        );
+    }
+    if let (Some((ratio, label)), Some(py)) = (progress, progress_y) {
         let label_w = (painter.measure(&label, 12.0, true).0 + 8.0).clamp(48.0, 96.0);
         let track_w = (text_width - label_w - 12.0).max(60.0);
-        let track = R::new(card.x + 18.0, progress_y + 5.0, track_w, 8.0);
+        let track = R::new(card.x + 18.0, py + 5.0, track_w, 8.0);
         painter.round(track, 4.0, theme.bg_sunken);
         painter.round_stroke(track, 4.0, theme.border, 1.0);
         let fill_w = (track.w * ratio.clamp(0.0, 1.0)).max(8.0).min(track.w);
         painter.round(R::new(track.x, track.y, fill_w, track.h), 4.0, theme.accent);
         painter.text(
             &label,
-            R::new(track.right() + 12.0, progress_y, label_w, 18.0),
+            R::new(track.right() + 12.0, py, label_w, 18.0),
             12.0,
             true,
             theme.accent,
@@ -318,25 +449,15 @@ pub fn card(painter: &mut Painter, ui: &mut Ui, view: &View, area: R, home: bool
     for (rect, label, action, primary) in control_rects {
         button(painter, ui, rect, label, primary, action);
     }
-    if !home {
-        if let Some(day) = view.last_checked_day {
-            let checked = format!(
-                "{} {:04}-{:02}-{:02}",
-                text("最近成功检查：", "Last successful check:"),
-                day / 10000,
-                day / 100 % 100,
-                day % 100
-            );
-            painter.text(
-                &checked,
-                R::new(area.x + 2.0, area.y + height + 10.0, area.w - 4.0, 18.0),
-                11.5,
-                false,
-                theme.text3,
-                Align::Left,
-            );
-            return height + 28.0;
-        }
+    if let (Some(y), Some(ref checked_text)) = (stacked_checked_y, checked) {
+        painter.text(
+            checked_text,
+            R::new(card.x + 18.0, y, text_width, 16.0),
+            11.5,
+            false,
+            theme.text3,
+            Align::Left,
+        );
     }
     height
 }
@@ -471,5 +592,14 @@ mod tests {
             percent: 0,
         });
         assert_eq!(progress_bar(&deploy_after_download).unwrap().0, 1.0);
+    }
+
+    #[test]
+    fn description_height_scales_tightly_with_line_count() {
+        assert_eq!(estimate_desc_height(400.0, 0.0), 0.0);
+        assert_eq!(estimate_desc_height(400.0, 180.0), 18.0);
+        assert_eq!(estimate_desc_height(400.0, 500.0), 36.0);
+        assert_eq!(estimate_desc_height(400.0, 2000.0), 72.0);
+        assert!(format_last_checked(20261207).contains("2026-12-07"));
     }
 }

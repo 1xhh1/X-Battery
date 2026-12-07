@@ -64,14 +64,25 @@ impl Layout {
         if i.vendor_id == 0x3554 && matches!(i.product_id, 0xfb56 | 0xfb57) {
             return Some(Self { codec: Codec::Legacy, min: 50, max: 26000, stages: 8, r1: false });
         }
-        // Runtime CID/MID selects a sensor layout, rather than assuming one from a brand.
+        // 运行时根据 CID/MID 选择对应传感器编码规格，避免仅凭品牌猜测。
         let (codec, min, max, r1) = match id {
-            Some([1, 8]) => (Codec::Ultra, 10, 42000, false),
+            // PAW3950 Ultra（10–42000 DPI，支持 10/50/100 步进）
+            Some(
+                [1, 3 | 8]
+                | [2, 42 | 43 | 45 | 46 | 50 | 53 | 65 | 87 | 125 | 126 | 127 | 133],
+            ) => (Codec::Ultra, 10, 42000, false),
             Some([1, 31 | 52]) => (Codec::Master, 50, 40000, false),
+            // 早期 VXE R1 1K / 分组写入固件
             Some([2, 11 | 12 | 27]) => (Codec::Step50, 100, 30000, true),
             Some([2, 32]) => (Codec::Se, 200, 18000, true),
-            Some([2, 39]) => (Codec::Step50, 50, 36000, false),
-            Some([2, 83]) => (Codec::Step50, 100, 30000, false),
+            // PAW3950 / PAW3950DM（50–36000 DPI）
+            Some([2, 36 | 37 | 38 | 39 | 40 | 41 | 47 | 55 | 64 | 66]) => {
+                (Codec::Step50, 50, 36000, false)
+            }
+            // PAW3395 / PAW3395 Ultra（100–30000 DPI）
+            Some([2, 7 | 8 | 28 | 49 | 54 | 83 | 85 | 100 | 114]) => {
+                (Codec::Step50, 100, 30000, false)
+            }
             _ => return None,
         };
         Some(Self { codec, min, max, stages: if r1 || codec == Codec::Legacy { 8 } else { 6 }, r1 })
@@ -270,13 +281,40 @@ impl<C: Channel> Session<C> {
                 candidate(&self.interface).key, id[0], id[1]));
             target.verified_identity = true;
             let name = match id {
+                [1, 3] => Some("ATK A9 Ultimate"),
                 [1, 8] => Some("ATK F1 Ultimate 2.0"),
                 [1, 31 | 52] => Some("ATK A9 Mini +"),
-                [2, 11 | 12] => Some("VXE R1"),
-                [2, 27] => Some("VXE R1 Pro Max"),
-                [2, 32] => Some("VXE R1 SE+"),
+                // 仅识别型号名称，传感器 DPI 编码待硬件抓包确认，暂不开放 DPI 读写。
+                [1, 62] => Some("ATK F1 V3 Ultimate+"),
+                [2, 7 | 8 | 125] => Some("VXE R1 Pro"),
+                [2, 11 | 12 | 127] => Some("VXE R1"),
+                [2, 27 | 28 | 126] => Some("VXE R1 Pro Max"),
+                [2, 31 | 32] => Some("VXE R1 SE+"),
+                [2, 36] => Some("ATK F1 Pro"),
+                [2, 37] => Some("ATK F1 Pro Max"),
+                [2, 38] => Some("ATK X1 Pro"),
                 [2, 39] => Some("ATK X1 Pro Max"),
+                [2, 40] => Some("ATK Z1 Pro"),
+                [2, 41] => Some("ATK Z1 Pro Max"),
+                [2, 42] => Some("ATK F1 Ultimate"),
+                [2, 43] => Some("ATK X1 Ultra"),
+                [2, 45] => Some("ATK F1 Ultra"),
+                [2, 46] => Some("ATK X1 Ultimate"),
+                [2, 47] => Some("ATK MAD R MAJOR"),
+                [2, 49] => Some("ATK MAD R"),
+                [2, 50] => Some("ATK F1 Extreme"),
+                [2, 53] => Some("ATK Z1 Ultra"),
+                [2, 54] => Some("ATK MAD R+"),
+                [2, 55] => Some("ATK MAD R MAJOR+"),
+                [2, 64] => Some("ATK U2 Mini"),
+                [2, 65] => Some("ATK U2 Ultimate"),
+                [2, 66] => Some("ATK U2 Ultra"),
                 [2, 83] => Some("ATK A9 Plus Nearlink"),
+                [2, 85] => Some("ATK A9 Pro Max"),
+                [2, 87] => Some("ATK A9 Ultra"),
+                [2, 100] => Some("ATK U2 Pro Max"),
+                [2, 114] => Some("VXE R1 Ultra"),
+                [2, 133] => Some("ATK MAD R Ultra"),
                 _ => None,
             };
             if let Some(name) = name { target.name = name.into(); }
@@ -339,9 +377,10 @@ impl<C: Channel> Session<C> {
                     3 => Some(250), 2 => Some(500), 1 => Some(1000), _ => None })
         } else { scalar(&system[..2]).and_then(|raw| RATES.iter().find(|(v,_)| *v == raw).map(|(_,hz)| *hz)) };
         // Higher rates require evidence about the actual transport, not just the mouse sensor.
-        let ceiling = if self.interface.vendor_id == 0x3554 && matches!(self.interface.product_id, 0xfb56 | 0xfb57) {
-            8000
-        } else { 1000 };
+        let ceiling = match (self.interface.vendor_id, self.interface.product_id) {
+            (0x3554, 0xfb56 | 0xfb57) | (0x373b, 0x11b6 | 0x11d9) => 8000,
+            _ => 1000,
+        };
         let profile_stable = profile.is_some() && self.profile() == profile;
         PollingRate { current, values: if current.is_some() && !self.live_r1() {
             RATES.iter().filter_map(|(_,hz)| (*hz <= ceiling).then_some(*hz)).collect()
@@ -879,5 +918,49 @@ mod tests {
         s.channel.memory.insert(7,0xfe);
         assert!(s.write_verified(0,&next,&original).is_err());
         assert!(s.channel.writes.is_empty());
+    }
+
+    #[test]
+    fn atk_a9_ultimate_and_documented_atk_identities_use_expected_layouts() {
+        let mut a9_dongle = interface();
+        a9_dongle.product_id = 0x11d9;
+        let ultra = Layout::for_identity(&a9_dongle, Some([1, 3])).unwrap();
+        assert_eq!(ultra.codec, Codec::Ultra);
+        assert_eq!(ultra.min, 10);
+        assert_eq!(ultra.max, 42000);
+        assert_eq!(ultra.decode(&[0x27, 0x27, 0x00, 0x07]), Some((400, 400)));
+        assert_eq!(ultra.decode(&[0x4f, 0x4f, 0x00, 0xb7]), Some((800, 800)));
+        assert_eq!(ultra.decode(&[0x9f, 0x9f, 0x00, 0x17]), Some((1600, 1600)));
+        assert_eq!(ultra.decode(&[0x3f, 0x3f, 0x44, 0x93]), Some((3200, 3200)));
+
+        let mut reports = Reports::new([1, 3]);
+        reports.memory.insert(0, 64);
+        reports.memory.insert(1, 0x55u8.wrapping_sub(64));
+        for (offset, byte) in [0x4f, 0x4f, 0x00, 0xb7, 0x9f, 0x9f, 0x00, 0x17].into_iter().enumerate() {
+            reports.memory.insert(12 + offset as u16, byte);
+        }
+        let mut s = Session::open(reports, &a9_dongle);
+        s.identify();
+        let target = s.target(&candidate(&a9_dongle));
+        assert_eq!(target.name, "ATK A9 Ultimate");
+        assert!(s.write_supported());
+        let cfg = s.config().unwrap();
+        assert_eq!(cfg.dpi.current, Some(800));
+        assert!(cfg.dpi.writable && cfg.dpi.stage_writable && cfg.dpi.stage_editable);
+        assert_eq!(cfg.rate.current, Some(8000));
+        assert!(cfg.rate.values.contains(&8000));
+        assert!(cfg.rate.writable);
+
+        // ATK MAD R+ 与 VXE R1 Pro 均已由上游硬件验证。
+        assert_eq!(Layout::for_identity(&interface(), Some([2, 54])).unwrap().codec, Codec::Step50);
+        assert_eq!(Layout::for_identity(&interface(), Some([2, 8])).unwrap().codec, Codec::Step50);
+
+        // ATK F1 V3 Ultimate+ 仅识别名称，未确认传感器编码前严禁开放 DPI 读写。
+        let mut f1_v3 = Session::open(Reports::new([1, 62]), &interface());
+        f1_v3.identify();
+        assert_eq!(f1_v3.target(&candidate(&interface())).name, "ATK F1 V3 Ultimate+");
+        assert!(f1_v3.layout.is_none());
+        assert!(!f1_v3.write_supported());
+        assert!(f1_v3.config().is_err());
     }
 }
