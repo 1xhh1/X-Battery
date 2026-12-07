@@ -721,6 +721,7 @@ extern "system" {    /// 查找顶层窗口（单实例检测用）。
 
     pub fn GetModuleHandleW(name: *const u16) -> Handle;
     pub fn SendMessageW(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> isize;
+    pub fn PostMessageW(hwnd: Handle, msg: u32, wparam: usize, lparam: isize) -> i32;
     /// 取系统度量（`SM_CXSMICON = 49`），按托盘实际尺寸绘制。
     pub fn GetSystemMetrics(index: i32) -> i32;
     pub fn ModifyMenuW(menu: Handle, item: u32, flags: u32, new_id: usize, text: *const u16) -> i32;

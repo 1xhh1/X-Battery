@@ -261,8 +261,13 @@ impl Api {
     }
 }
 
-pub fn register_restart() -> Result<(), Failure> {
-    let arguments = crate::win32::to_wide(super::RESTART_ARG);
+pub fn register_restart(hidden: bool) -> Result<(), Failure> {
+    let arg = if hidden {
+        super::RESTART_BACKGROUND_ARG
+    } else {
+        super::RESTART_ARG
+    };
+    let arguments = crate::win32::to_wide(arg);
     unsafe {
         RegisterApplicationRestart(
             PCWSTR(arguments.as_ptr()),

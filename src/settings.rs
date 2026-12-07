@@ -91,6 +91,10 @@ pub struct Settings {
     pub low_battery_threshold: u8,
     /// MSIX 版是否在设备充至 100% 时通过 Windows 通知提醒拔线。
     pub notify_full_battery: bool,
+    /// MSIX 版是否自动检查微软商店更新（默认开启；关闭后不再自动检查，但仍可手动检查）。
+    pub auto_check_updates: bool,
+    /// MSIX 版在开启自动检查更新后，是否于后台检测到新版本时发送 Windows 系统通知（默认开启）。
+    pub notify_updates: bool,
     /// 窗口关闭时的行为："ask"（每次询问）、"minimize"（最小化到托盘）、"quit"（直接退出）。
     pub close_mode: String,
     /// 是否已处理过首页「开启开机自启」引导横幅（开启、暂不开启或在设置页手动切换后置为 true）。
@@ -130,6 +134,8 @@ impl Default for Settings {
             notify_low_battery: true,
             low_battery_threshold: DEFAULT_LOW_BATTERY_THRESHOLD,
             notify_full_battery: false,
+            auto_check_updates: true,
+            notify_updates: true,
             close_mode: "ask".to_string(),
             autostart_prompt_dismissed: false,
             onboarding_completed: false,
@@ -242,6 +248,18 @@ impl Settings {
                     Some(b) => s.notify_full_battery = b,
                     None => warnings.push(format!(
                         "notify_full_battery={v} 不是布尔值（true/false），已忽略"
+                    )),
+                },
+                "auto_check_updates" => match parse_bool(v) {
+                    Some(b) => s.auto_check_updates = b,
+                    None => warnings.push(format!(
+                        "auto_check_updates={v} 不是布尔值（true/false），已忽略"
+                    )),
+                },
+                "notify_updates" => match parse_bool(v) {
+                    Some(b) => s.notify_updates = b,
+                    None => warnings.push(format!(
+                        "notify_updates={v} 不是布尔值（true/false），已忽略"
                     )),
                 },
                 "autostart_prompt_dismissed" => match parse_bool(v) {
@@ -393,8 +411,18 @@ impl Settings {
         ));
         s.push_str("# Microsoft Store 版本是否在充至 100% 时发送 Windows 充满电通知（true/false）。\n");
         s.push_str(&format!(
-            "notify_full_battery={}\n\n",
+            "notify_full_battery={}\n",
             self.notify_full_battery
+        ));
+        s.push_str("# Microsoft Store 版本是否自动检查更新（true/false，默认 true）。\n");
+        s.push_str(&format!(
+            "auto_check_updates={}\n",
+            self.auto_check_updates
+        ));
+        s.push_str("# Microsoft Store 版本在自动检查到更新时是否发送系统通知（true/false，默认 true）。\n");
+        s.push_str(&format!(
+            "notify_updates={}\n\n",
+            self.notify_updates
         ));
         s.push_str("# 关闭窗口动作：ask=每次询问，minimize=最小化到系统托盘，quit=直接退出。\n");
         s.push_str(&format!("close_mode={}\n", self.close_mode));
@@ -858,5 +886,25 @@ mod preset_tests {
         let (fallback, warnings) = Settings::parse_collect("tray_icon_style=unknown");
         assert_eq!(fallback.tray_icon_style, TrayIconStyle::BatteryNumber);
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn update_check_and_notification_settings_default_true_and_roundtrip() {
+        let mut cfg = Settings::default();
+        assert!(cfg.auto_check_updates);
+        assert!(cfg.notify_updates);
+
+        cfg.auto_check_updates = false;
+        cfg.notify_updates = false;
+        let (loaded, warnings) = Settings::parse_collect(&cfg.to_text());
+        assert!(warnings.is_empty());
+        assert!(!loaded.auto_check_updates);
+        assert!(!loaded.notify_updates);
+
+        let (fallback, warnings) =
+            Settings::parse_collect("auto_check_updates=maybe\nnotify_updates=nope");
+        assert!(fallback.auto_check_updates);
+        assert!(fallback.notify_updates);
+        assert_eq!(warnings.len(), 2);
     }
 }

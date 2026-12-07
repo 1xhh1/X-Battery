@@ -9,6 +9,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitiali
 use windows::Win32::UI::Shell::{ApplicationActivationManager, IApplicationActivationManager, AO_NONE};
 
 pub const HELPER_ARG: &str = "--complete-update-restart";
+const HELPER_BACKGROUND_FLAG: &str = "--background";
 const READY: u8 = 1;
 
 fn com_failure(error: windows::core::Error) -> String {
@@ -23,10 +24,15 @@ pub struct Job {
 }
 
 impl Job {
-    pub fn start() -> Result<Self, String> {
+    pub fn start(hidden: bool) -> Result<Self, String> {
         let application = application_id()?;
-        let mut child = Command::new(std::env::current_exe().map_err(|error| error.to_string())?)
-            .args([HELPER_ARG, &std::process::id().to_string(), &application])
+        let pid = std::process::id().to_string();
+        let mut command = Command::new(std::env::current_exe().map_err(|error| error.to_string())?);
+        command.args([HELPER_ARG, &pid, &application]);
+        if hidden {
+            command.arg(HELPER_BACKGROUND_FLAG);
+        }
+        let mut child = command
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .creation_flags(0x0800_0000)
             .spawn().map_err(|error| error.to_string())?;
@@ -112,7 +118,10 @@ fn activation_manager() -> Result<IApplicationActivationManager, String> {
 }
 
 pub fn helper(arguments: &[String]) -> Result<(), String> {
-    if arguments.len() != 3 || arguments[0] != HELPER_ARG { return Err("Invalid restart arguments".into()); }
+    let valid_len = arguments.len() == 3
+        || (arguments.len() == 4 && arguments[3] == HELPER_BACKGROUND_FLAG);
+    if !valid_len || arguments[0] != HELPER_ARG { return Err("Invalid restart arguments".into()); }
+    let hidden = arguments.len() == 4;
     let parent_id = arguments[1].parse::<u32>().map_err(|error| error.to_string())?;
     if parent_id == 0 || parent_id == std::process::id() || arguments[2] != application_id()? {
         return Err("Invalid restart identity".into());
@@ -124,7 +133,11 @@ pub fn helper(arguments: &[String]) -> Result<(), String> {
     let _apartment = Apartment;
     let _manager = activation_manager()?;
     let application = crate::win32::to_wide(&arguments[2]);
-    let restart = crate::win32::to_wide(super::RESTART_ARG);
+    let restart = crate::win32::to_wide(if hidden {
+        super::RESTART_BACKGROUND_ARG
+    } else {
+        super::RESTART_ARG
+    });
     await_exit(
         || std::io::stdout().write_all(&[READY]).and_then(|_| std::io::stdout().flush()).map_err(|error| error.to_string()),
         || {

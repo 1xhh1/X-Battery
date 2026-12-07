@@ -111,6 +111,11 @@ fn main() -> ExitCode {
         };
     }
 
+    if let Some(action) = NotificationAction::parse(&args) {
+        unsafe { win32::FreeConsole(); }
+        return dispatch_notification_action(action);
+    }
+
     // 无参数和自启参数进入 GUI；帮助请求留在 CLI。
     let wants_help = matches!(args.first().map(|s| s.as_str()), Some("-h" | "--help" | "help"));
     if let Some(launch) = GuiLaunch::parse(&args) {
@@ -194,10 +199,50 @@ const SINGLE_INSTANCE_MUTEX: &str = "Local\\RogMouseCtl_SingleInstance_Mutex";
 const ERROR_ALREADY_EXISTS: u32 = 183;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotificationAction {
+    UpdateNow,
+    Dismiss,
+}
+
+impl NotificationAction {
+    fn parse(args: &[String]) -> Option<Self> {
+        let [arg] = args else { return None; };
+        let normalized = arg.trim().trim_end_matches('/').to_ascii_lowercase();
+        if normalized == notifications::UPDATE_ACTION_URI {
+            Some(Self::UpdateNow)
+        } else if normalized == notifications::DISMISS_ACTION_URI {
+            Some(Self::Dismiss)
+        } else {
+            None
+        }
+    }
+}
+
+/// 处理通知按钮触发的协议回调：向已在后台运行的主窗口发送消息，不强行唤起主界面。
+fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
+    let hwnd = existing_window();
+    if !hwnd.is_null() {
+        let code = match action {
+            NotificationAction::UpdateNow => store::STORE_ACTION_UPDATE_NOW,
+            NotificationAction::Dismiss => store::STORE_ACTION_DISMISS,
+        };
+        unsafe {
+            let _ = win32::PostMessageW(hwnd, store::WM_STORE_ACTION, code, 0);
+        }
+        return ExitCode::SUCCESS;
+    }
+    match action {
+        NotificationAction::UpdateNow => run_gui(GuiLaunch::Manual),
+        NotificationAction::Dismiss => ExitCode::SUCCESS,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GuiLaunch {
     Manual,
     Autostart,
     AfterUpdate,
+    AfterUpdateBackground,
 }
 
 impl GuiLaunch {
@@ -206,6 +251,7 @@ impl GuiLaunch {
             [] => Some(Self::Manual),
             [arg] if arg == autostart::RUN_ARG => Some(Self::Autostart),
             [arg] if arg == store::RESTART_ARG => Some(Self::AfterUpdate),
+            [arg] if arg == store::RESTART_BACKGROUND_ARG => Some(Self::AfterUpdateBackground),
             _ => None,
         }
     }
@@ -273,7 +319,8 @@ fn check_instance_named(mutex_name: &str, launch: GuiLaunch, activate: impl FnOn
     if err == ERROR_ALREADY_EXISTS {
         unsafe { win32::CloseHandle(handle) };
         return Instance::AlreadyRunning {
-            activated: launch != GuiLaunch::Autostart && activate(),
+            activated: !matches!(launch, GuiLaunch::Autostart | GuiLaunch::AfterUpdateBackground)
+                && activate(),
         };
     }
     Instance::Owner(MutexGuard(handle))
@@ -303,7 +350,9 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
     // 创建窗口前声明 DPI 感知，失败时允许系统缩放。
     let _ = dwm::enable_dpi_awareness();
 
-    match gui::run(launch == GuiLaunch::Autostart, launch == GuiLaunch::AfterUpdate) {
+    let start_hidden = matches!(launch, GuiLaunch::Autostart | GuiLaunch::AfterUpdateBackground);
+    let after_update = matches!(launch, GuiLaunch::AfterUpdate | GuiLaunch::AfterUpdateBackground);
+    match gui::run(start_hidden, after_update) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // GUI 起不来时控制台已经没了，唯一的告知途径是消息框 + 日志文件。
@@ -777,6 +826,10 @@ mod launch_tests {
         assert_eq!(GuiLaunch::parse(&[]), Some(GuiLaunch::Manual));
         assert_eq!(GuiLaunch::parse(&[autostart::RUN_ARG.into()]), Some(GuiLaunch::Autostart));
         assert_eq!(GuiLaunch::parse(&[store::RESTART_ARG.into()]), Some(GuiLaunch::AfterUpdate));
+        assert_eq!(
+            GuiLaunch::parse(&[store::RESTART_BACKGROUND_ARG.into()]),
+            Some(GuiLaunch::AfterUpdateBackground),
+        );
         for args in [
             vec!["--help".into()],
             vec!["version".into()],
@@ -802,15 +855,35 @@ mod launch_tests {
         let name = mutex_name("background");
         let owner = check_instance_named(&name, GuiLaunch::Autostart, || panic!("unexpected activation"));
         assert!(matches!(owner, Instance::Owner(_)));
-        for _ in 0..8 {
-            let duplicate = check_instance_named(&name, GuiLaunch::Autostart, || {
-                panic!("autostart must not activate the existing window")
-            });
-            assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
+        for launch in [GuiLaunch::Autostart, GuiLaunch::AfterUpdateBackground] {
+            for _ in 0..4 {
+                let duplicate = check_instance_named(&name, launch, || {
+                    panic!("background launch must not activate the existing window")
+                });
+                assert!(matches!(duplicate, Instance::AlreadyRunning { activated: false }));
+            }
         }
         drop(owner);
         let next = check_instance_named(&name, GuiLaunch::Autostart, || panic!("mutex handle leaked"));
         assert!(matches!(next, Instance::Owner(_)));
+    }
+
+    #[test]
+    fn notification_action_protocol_parsing_is_case_insensitive() {
+        assert_eq!(
+            NotificationAction::parse(&[notifications::UPDATE_ACTION_URI.into()]),
+            Some(NotificationAction::UpdateNow),
+        );
+        assert_eq!(
+            NotificationAction::parse(&["XBATTERY-ACTION://UPDATE-NOW/".into()]),
+            Some(NotificationAction::UpdateNow),
+        );
+        assert_eq!(
+            NotificationAction::parse(&["xbattery-action://dismiss-update/".into()]),
+            Some(NotificationAction::Dismiss),
+        );
+        assert_eq!(NotificationAction::parse(&["xbattery-action://other".into()]), None);
+        assert_eq!(NotificationAction::parse(&[]), None);
     }
 
     #[test]

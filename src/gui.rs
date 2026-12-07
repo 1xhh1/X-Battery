@@ -2706,9 +2706,27 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                 }
                 return Some(0);
             }
+            if msg == crate::store::WM_STORE_ACTION {
+                // 通知按钮通过内部协议投递动作，全程在后台执行，绝不强行弹出主窗口。
+                if wp == crate::store::STORE_ACTION_UPDATE_NOW {
+                    store_min.controller.update();
+                    if store_min.polling() && !store_fast_timer.replace(true) {
+                        unsafe { win32::SetTimer(hwnd, STORE_TIMER, 200, 0); }
+                    }
+                    canvas_min.invalidate();
+                } else if wp == crate::store::STORE_ACTION_DISMISS {
+                    store_min.controller.dismiss();
+                    canvas_min.invalidate();
+                }
+                return Some(0);
+            }
             if msg == 0x0113 && wp == STORE_TIMER {
                 if !session_ending_min.get() {
-                    store_min.controller.startup();
+                    let (auto_check, notify_updates) = {
+                        let s = lock_shared(&shared_language);
+                        (s.cfg.auto_check_updates, s.cfg.notify_updates)
+                    };
+                    store_min.controller.poll_auto_check(auto_check);
                     let main_active = unsafe {
                         win32::IsWindowVisible(hwnd) != 0 && win32::IsIconic(hwnd) == 0
                             && win32::GetForegroundWindow() == hwnd
@@ -2719,7 +2737,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         unsafe { win32::SetTimer(hwnd, STORE_TIMER, if fast { 200 } else { 1000 }, 0); }
                     }
                     let home_active = canvas_min.with_ui(|ui| ui.can_prompt_update(main_active));
-                    if store_min.controller.take_prompt(home_active) {
+                    if auto_check && store_min.controller.take_prompt(home_active) {
                         canvas_min.with_ui_mut(|ui| {
                             ui.cancel_press();
                             ui.dialog_hots.clear();
@@ -2728,7 +2746,9 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         canvas_min.focus();
                         canvas_min.invalidate();
                     }
-                    if crate::notifications::supported()
+                    if auto_check
+                        && notify_updates
+                        && crate::notifications::supported()
                         && store_min.controller.take_notification(main_active)
                     {
                         std::thread::spawn(|| {

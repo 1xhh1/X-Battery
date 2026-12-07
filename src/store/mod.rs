@@ -14,6 +14,12 @@ pub const PRODUCT_URL: &str = "ms-windows-store://pdp/?ProductId=9NRC8HCD4BZ7";
 pub const REVIEW_URL: &str = "ms-windows-store://review/?ProductId=9NRC8HCD4BZ7";
 pub const UPDATES_URL: &str = "ms-windows-store://downloadsandupdates";
 pub const RESTART_ARG: &str = "--updated";
+/// 更新前主窗口处于后台隐藏态时，重启后保持静默常驻后台不弹出主窗口。
+pub const RESTART_BACKGROUND_ARG: &str = "--updated-background";
+/// 系统通知按钮通过内部协议向运行中主窗口投递更新动作的消息号与参数。
+pub const WM_STORE_ACTION: u32 = 0x8000 + 0x41;
+pub const STORE_ACTION_UPDATE_NOW: usize = 1;
+pub const STORE_ACTION_DISMISS: usize = 2;
 /// Windows `RegisterApplicationRestart` 要求进程至少运行满 60 秒才允许系统在更新后自动重启。
 const RESTART_MIN_UPTIME: Duration = Duration::from_secs(60);
 /// 商店安装接口返回 `Completed` 后，给 Windows Restart Manager / AppX 部署服务预留的关闭接管窗口；
@@ -34,6 +40,7 @@ pub struct Controller {
     api: RefCell<Option<Api>>,
     in_api: Cell<bool>,
     started: Cell<bool>,
+    restart_hidden: Cell<bool>,
     created_at: Instant,
     restart: RefCell<Option<restart::Job>>,
 }
@@ -75,6 +82,7 @@ impl Controller {
             api: RefCell::new(None),
             in_api: Cell::new(false),
             started: Cell::new(false),
+            restart_hidden: Cell::new(false),
             created_at: Instant::now() - Duration::from_secs(60),
             restart: RefCell::new(None),
         }
@@ -103,6 +111,7 @@ impl Controller {
             api: RefCell::new(None),
             in_api: Cell::new(false),
             started: Cell::new(false),
+            restart_hidden: Cell::new(false),
             created_at: Instant::now(),
             restart: RefCell::new(None),
         }
@@ -160,8 +169,12 @@ impl Controller {
         }
     }
 
-    pub fn startup(&self) {
-        if !self.started.replace(true) {
+    pub fn poll_auto_check(&self, enabled: bool) {
+        if !enabled {
+            return;
+        }
+        let first = !self.started.replace(true);
+        if first || self.inner.borrow().state.daily_auto_check_due(local_day()) {
             self.start_check(CheckKind::Automatic);
         }
     }
@@ -239,11 +252,20 @@ impl Controller {
         true
     }
 
-    pub fn install(&self) {
+    pub fn window_hidden(&self) -> bool {
+        !self.hwnd.is_null()
+            && unsafe {
+                crate::win32::IsWindowVisible(self.hwnd) == 0
+                    || crate::win32::IsIconic(self.hwnd) != 0
+            }
+    }
+
+    pub fn install(&self, hidden: bool) {
         if self.inner.borrow().state.phase != Phase::Preparing || !self.restart_ready() {
             return;
         }
-        if let Err(error) = api::register_restart() {
+        self.restart_hidden.set(hidden);
+        if let Err(error) = api::register_restart(hidden) {
             crate::diagnostics::event("store_restart_registration_failed", &error.diagnostic());
             let mut inner = self.inner.borrow_mut();
             inner.state.phase = Phase::UpdateFailed;
@@ -285,7 +307,7 @@ impl Controller {
     pub fn restart(&self) {
         if !matches!(self.view().phase, Phase::Installed | Phase::RestartFailed)
             || self.restart.borrow().is_some() { return; }
-        let result = restart::Job::start();
+        let result = restart::Job::start(self.restart_hidden.get());
         match result {
             Ok(job) => {
                 self.restart.replace(Some(job));
@@ -344,7 +366,7 @@ impl Controller {
         inner.state.downloaded = false;
     }
 
-    pub fn tick(&self) -> bool {
+    pub fn tick(&self, auto_check_enabled: bool) -> bool {
         if self.in_api.get() {
             return false;
         }
@@ -431,7 +453,7 @@ impl Controller {
                 }
             }
         }
-        if self.inner.borrow().state.retry_due(Instant::now()) {
+        if auto_check_enabled && self.inner.borrow().state.retry_due(Instant::now()) {
             self.start_check(CheckKind::Automatic);
         }
         let fallback_restart_due = {
@@ -503,7 +525,7 @@ mod tests {
         assert!(!controller.restart_ready());
         assert!(controller.restart_wait_secs().is_some_and(|secs| (1..=60).contains(&secs)));
         assert_eq!(controller.view().restart_wait_secs, controller.restart_wait_secs());
-        controller.install();
+        controller.install(false);
         assert_eq!(controller.view().phase, Phase::Preparing);
         assert!(controller.inner.borrow().pending.is_none());
         controller.created_at -= Duration::from_secs(60);
@@ -527,13 +549,13 @@ mod tests {
         let controller = Controller::for_test_phase(Phase::Installed);
         controller.inner.borrow_mut().installed_at = Some(Instant::now());
         // 宽限期内不抢跑重启助手，保留系统 Restart Manager 接管机会。
-        controller.tick();
+        controller.tick(true);
         assert_eq!(controller.view().phase, Phase::Installed);
         assert!(controller.restart.borrow().is_none());
         // 超过宽限期仍未被系统关闭时，进入兜底重启路径（测试环境无包身份会记录为 RestartFailed）。
         controller.inner.borrow_mut().installed_at =
             Some(Instant::now() - RESTART_MANAGER_GRACE - Duration::from_secs(1));
-        controller.tick();
+        controller.tick(true);
         assert_eq!(controller.view().phase, Phase::RestartFailed);
     }
 }

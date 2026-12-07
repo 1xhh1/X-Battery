@@ -1265,6 +1265,36 @@ pub(super) fn toggle_pref(env: &UiEnv, p: Pref) {
                 "✔ 充满电系统通知已关闭"
             });
         }
+        Pref::AutoCheckUpdates => {
+            let on = !env.cfg().auto_check_updates;
+            if env.set_cfg(|c| c.auto_check_updates = on).is_err() { return; }
+            env.say(if crate::i18n::english() {
+                if on {
+                    "✔ Automatic update checks enabled"
+                } else {
+                    "✔ Automatic update checks disabled"
+                }
+            } else if on {
+                "✔ 自动检查更新已开启"
+            } else {
+                "✔ 自动检查更新已关闭"
+            });
+        }
+        Pref::UpdateNotify => {
+            let on = !env.cfg().notify_updates;
+            if env.set_cfg(|c| c.notify_updates = on).is_err() { return; }
+            env.say(if crate::i18n::english() {
+                if on {
+                    "✔ Update notifications enabled"
+                } else {
+                    "✔ Update notifications disabled"
+                }
+            } else if on {
+                "✔ 更新通知提醒已开启"
+            } else {
+                "✔ 更新通知提醒已关闭"
+            });
+        }
         Pref::AutoStart => {
             let on = lock_shared(env.shared).autostart_on();
             if !env.submit(Cmd::AutoStart(!on)) {

@@ -141,6 +141,45 @@ fn settings_general(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         );
     }
     c.y = card.bottom();
+
+    // 仅微软商店打包版展示自动检查更新与通知开关；关闭后仍可在“关于”页手动检查。
+    if d.store.phase != crate::store::Phase::Unsupported {
+        c.h2(p, crate::tr!("应用更新"), false);
+        let rows = 1 + usize::from(d.cfg.auto_check_updates);
+        let card = c.card(p, layout::ROW_H * rows as f32);
+        let mut y = card.y;
+        {
+            let area = row_area(card, y);
+            let ctl = row_label(
+                p,
+                area,
+                crate::tr!("自动检查更新"),
+                Some(crate::tr!("每天自动检查微软商店新版本，关闭后仍可在“关于”页手动检查")),
+                40.0,
+            );
+            let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+            p.switch(sw, d.cfg.auto_check_updates, true);
+            ui.hot(sw, Act::Toggle(Pref::AutoCheckUpdates));
+            if d.cfg.auto_check_updates {
+                row_rule(p, card, area);
+                y += layout::ROW_H;
+            }
+        }
+        if d.cfg.auto_check_updates {
+            let area = row_area(card, y);
+            let ctl = row_label(
+                p,
+                area,
+                crate::tr!("更新通知提醒"),
+                Some(crate::tr!("检测到新版本时发送系统通知，支持直接静默更新或稍后")),
+                40.0,
+            );
+            let sw = R::new(ctl.x + 4.0, ctl.cy() - 10.0, 40.0, 20.0);
+            p.switch(sw, d.cfg.notify_updates, true);
+            ui.hot(sw, Act::Toggle(Pref::UpdateNotify));
+        }
+        c.y = card.bottom();
+    }
 }
 
 fn settings_battery(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {

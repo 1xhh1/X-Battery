@@ -129,7 +129,8 @@ impl StoreUpdates {
             return (false, None);
         }
         let before = self.view();
-        self.controller.tick();
+        let auto_check = lock_shared(shared).cfg.auto_check_updates;
+        self.controller.tick(auto_check);
         if self.controller.view().phase == crate::store::Phase::AwaitingPreparation {
             self.begin(StorePreparationAction::Install, shared);
         }
@@ -179,7 +180,7 @@ impl StoreUpdates {
                         crate::diagnostics::event("store_update_prepare_failed", error);
                     }
                 } else if job.action == StorePreparationAction::Install {
-                    self.controller.install();
+                    self.controller.install(self.controller.window_hidden());
                 } else if job.action == StorePreparationAction::Restart {
                     self.controller.restart();
                 } else if let Err(open_error) = crate::dynlight::shell_open(crate::store::UPDATES_URL) {

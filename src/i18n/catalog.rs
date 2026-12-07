@@ -183,6 +183,11 @@ macro_rules! tr {
     ("隐藏托盘图标后，可通过主窗口或任务栏入口使用") => { if $crate::i18n::english() { "When off, use the main window or taskbar strip" } else { "隐藏托盘图标后，可通过主窗口或任务栏入口使用" } };
     ("关闭窗口动作") => { if $crate::i18n::english() { "When closing the window" } else { "关闭窗口动作" } };
     ("点击窗口右上角 × 按钮时的操作") => { if $crate::i18n::english() { "Action for the × button in the title bar" } else { "点击窗口右上角 × 按钮时的操作" } };
+    ("应用更新") => { if $crate::i18n::english() { "App updates" } else { "应用更新" } };
+    ("自动检查更新") => { if $crate::i18n::english() { "Check for updates automatically" } else { "自动检查更新" } };
+    ("每天自动检查微软商店新版本，关闭后仍可在“关于”页手动检查") => { if $crate::i18n::english() { "Check Microsoft Store daily; manual checks remain available in About" } else { "每天自动检查微软商店新版本，关闭后仍可在“关于”页手动检查" } };
+    ("更新通知提醒") => { if $crate::i18n::english() { "Update notifications" } else { "更新通知提醒" } };
+    ("检测到新版本时发送系统通知，支持直接静默更新或稍后") => { if $crate::i18n::english() { "Notify when an update is available, with one-click background update" } else { "检测到新版本时发送系统通知，支持直接静默更新或稍后" } };
     ("开机自动启动") => { if $crate::i18n::english() { "Start with Windows" } else { "开机自动启动" } };
     ("后台刷新间隔") => { if $crate::i18n::english() { "Refresh interval" } else { "后台刷新间隔" } };
     ("读取设备状态的频率") => { if $crate::i18n::english() { "How often to read device status" } else { "读取设备状态的频率" } };
@@ -670,6 +675,11 @@ pub(super) fn lookup(language: super::Language, text: &str) -> &str {
         "隐藏托盘图标后，可通过主窗口或任务栏入口使用" => "When off, use the main window or taskbar strip",
         "关闭窗口动作" => "When closing the window",
         "点击窗口右上角 × 按钮时的操作" => "Action for the × button in the title bar",
+        "应用更新" => "App updates",
+        "自动检查更新" => "Check for updates automatically",
+        "每天自动检查微软商店新版本，关闭后仍可在“关于”页手动检查" => "Check Microsoft Store daily; manual checks remain available in About",
+        "更新通知提醒" => "Update notifications",
+        "检测到新版本时发送系统通知，支持直接静默更新或稍后" => "Notify when an update is available, with one-click background update",
         "开机自动启动" => "Start with Windows",
         "后台刷新间隔" => "Refresh interval",
         "读取设备状态的频率" => "How often to read device status",

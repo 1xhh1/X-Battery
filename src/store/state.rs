@@ -153,6 +153,10 @@ impl State {
             return false;
         }
         if kind == CheckKind::Automatic {
+            // 跨自然日后重置当日自动重试计数，支持软件长期常驻后台跨天检查。
+            if self.record.auto_check_day != Some(day) {
+                self.automatic_attempts = 0;
+            }
             if self.automatic_attempts == 0 && self.record.auto_check_day == Some(day) {
                 return false;
             }
@@ -213,6 +217,12 @@ impl State {
 
     pub fn retry_due(&self, now: Instant) -> bool {
         !self.phase.busy() && self.retry_at.is_some_and(|deadline| now >= deadline)
+    }
+
+    pub fn daily_auto_check_due(&self, day: u32) -> bool {
+        self.phase != Phase::Unsupported
+            && !self.phase.busy()
+            && self.record.auto_check_day != Some(day)
     }
 
     pub fn dismiss(&mut self, day: u32) {
@@ -489,5 +499,23 @@ mod tests {
         restarted.dismiss(20261208);
         assert!(!restarted.take_notification(false, 20261208));
         assert!(restarted.take_notification(false, 20261209));
+    }
+
+    #[test]
+    fn daily_auto_check_rolls_over_and_resets_attempts_without_restart() {
+        let mut state = State::new(record(), true);
+        let now = Instant::now();
+        assert!(state.daily_auto_check_due(20261207));
+        for _ in 0..MAX_AUTO_ATTEMPTS {
+            assert!(state.begin_check(CheckKind::Automatic, 20261207));
+            state.check_failed(Failure::TimedOut, now);
+        }
+        assert!(!state.daily_auto_check_due(20261207));
+        assert!(!state.begin_check(CheckKind::Automatic, 20261207));
+        // 软件常驻后台跨到次日，无需重启即可重新触发当日自动检查并重置重试计数
+        assert!(state.daily_auto_check_due(20261208));
+        assert!(state.begin_check(CheckKind::Automatic, 20261208));
+        state.checked(false, 20261208);
+        assert!(!state.daily_auto_check_due(20261208));
     }
 }

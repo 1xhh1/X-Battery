@@ -127,7 +127,7 @@ fn operation(value: &str) -> &'static str {
 fn launch_fields(operation: &str, value: &str) -> String {
     let fields: &[(&str, &[&str])] = if operation == "app_launch" {
         &[
-            ("source", &["Manual", "Autostart", "AfterUpdate"]),
+            ("source", &["Manual", "Autostart", "AfterUpdate", "AfterUpdateBackground"]),
             ("packaged", &["true", "false"]),
             ("instance", &["owner", "already_running", "unavailable"]),
             ("activated", &["true", "false"]),

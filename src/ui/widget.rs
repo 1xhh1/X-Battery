@@ -167,6 +167,8 @@ pub enum Pref {
     TaskbarWidget,
     LowBatteryNotify,
     FullBatteryNotify,
+    AutoCheckUpdates,
+    UpdateNotify,
     AutoStart,
     /// 电量页：充满效果开关（这个**是**写设备的）。
     FullEffect,

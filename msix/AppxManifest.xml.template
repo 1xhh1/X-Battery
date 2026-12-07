@@ -57,6 +57,9 @@
               Enabled="false"
               DisplayName="@DISPLAY_NAME@" />
         </desktop:Extension>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="xbattery-action" />
+        </uap:Extension>
       </Extensions>
 
     </Application>

@@ -2,6 +2,9 @@ use windows::core::{HSTRING, Interface};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
+pub const UPDATE_ACTION_URI: &str = "xbattery-action://update-now";
+pub const DISMISS_ACTION_URI: &str = "xbattery-action://dismiss-update";
+
 pub fn supported() -> bool {
     crate::autostart::is_packaged()
 }
@@ -49,9 +52,9 @@ fn full_toast_xml(device_name: &str) -> String {
 
 fn update_toast_xml() -> &'static str {
     if crate::i18n::english() {
-        "<toast><visual><binding template=\"ToastGeneric\"><text>Update available</text><text>A new version of X-Battery is available in Microsoft Store. Click to open and update.</text></binding></visual><audio silent=\"true\"/></toast>"
+        "<toast><visual><binding template=\"ToastGeneric\"><text>Update available</text><text>A new version of X-Battery is available in Microsoft Store. Update quietly in the background.</text></binding></visual><actions><action content=\"Update now\" arguments=\"xbattery-action://update-now\" activationType=\"protocol\"/><action content=\"Later\" arguments=\"xbattery-action://dismiss-update\" activationType=\"protocol\"/></actions><audio silent=\"true\"/></toast>"
     } else {
-        "<toast><visual><binding template=\"ToastGeneric\"><text>发现新版本</text><text>X-Battery 在微软商店有可用更新，点击打开主窗口即可一键更新。</text></binding></visual><audio silent=\"true\"/></toast>"
+        "<toast><visual><binding template=\"ToastGeneric\"><text>发现新版本</text><text>X-Battery 在微软商店有可用更新，可直接在后台静默更新。</text></binding></visual><actions><action content=\"立即更新\" arguments=\"xbattery-action://update-now\" activationType=\"protocol\"/><action content=\"稍后\" arguments=\"xbattery-action://dismiss-update\" activationType=\"protocol\"/></actions><audio silent=\"true\"/></toast>"
     }
 }
 
@@ -166,6 +169,8 @@ mod tests {
             assert_eq!(update.Group().unwrap().to_string_lossy(), "app-update");
             let update_xml = update.Content().unwrap().GetXml().unwrap().to_string_lossy();
             assert!(update_xml.contains("X-Battery"));
+            assert!(update_xml.contains(UPDATE_ACTION_URI));
+            assert!(update_xml.contains(DISMISS_ACTION_URI));
         }).join().unwrap();
     }
 }
