@@ -1,4 +1,8 @@
-1.5.10
+1.5.11
 
-- Fix an issue where some wireless mice such as EWEADN S9 V2 Ultimate appeared twice in the device list.
-- Improve cross-backend channel deduplication so the same mouse is not listed more than once.
+- Add automatic update check and update notification toggles in Settings > General, with direct Update now and Later notification actions.
+- Improve Microsoft Store update restart behavior to preserve whether the main window was open or hidden in the background before updating.
+- Add developer feedback reply notifications and unread indicator dots, with direct jump to the feedback thread from notifications.
+- Add model recognition and live battery support for DAREU AE6 V2, AE6, and Ultra 07 wireless mice.
+- Add optional brand and model fields in the device feedback form for generic or unrecognized devices.
+- Fix a multi-monitor DPI scaling crash in the tray popup, a Keychron short-packet bounds issue, and Corsair receiver polling-rate write validation.

@@ -141,10 +141,10 @@
 2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Left-click any device to expand its inline controls/drawer, or right-click to jump straight to Device Details.
 3. **Customize**: Rename devices, override icons, toggle taskbar visibility and set per-device low-battery thresholds in device details; adjust taskbar side (Left / Right), global low-battery threshold, full-charge alerts, theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
 
-### Latest Release `v1.5.10`
+### Latest Release `v1.5.11`
 
-- Fix an issue where some wireless mice such as EWEADN S9 V2 Ultimate appeared twice in the device list.
-- Improve cross-backend channel deduplication so the same mouse is not listed more than once. See the [full changelog](../CHANGELOG.md).
+- Add automatic update check and update notification toggles in Settings > General with interactive Update now / Later notifications and preserved window visibility across update restarts.
+- Add developer feedback reply notifications and unread indicator dots, DAREU AE6 V2 / AE6 / Ultra 07 support, and stability fixes for multi-monitor tray popups and peripheral protocols. See the [full changelog](../CHANGELOG.md).
 
 <a id="requirements"></a>
 
