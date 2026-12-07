@@ -1,0 +1,90 @@
+name: Anti-spam issue guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  guard-comment:
+    # 仅针对外部陌生评论触发，仓库所有者/成员/协作者直接跳过
+    if: >-
+      github.event.comment.author_association != 'OWNER' &&
+      github.event.comment.author_association != 'MEMBER' &&
+      github.event.comment.author_association != 'COLLABORATOR'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Detect and delete malicious dropper comments
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const comment = context.payload.comment;
+            if (!comment || typeof comment.body !== 'string') {
+              return;
+            }
+
+            // 去除零宽字符、PowerShell 常见反引号转义混淆，统一小写匹配
+            const raw = comment.body.replace(/[\u200B-\u200D\uFEFF]/g, '');
+            const norm = raw.replace(/`/g, '').toLowerCase();
+
+            const rules = [
+              {
+                name: 'ps_iex_remote',
+                test: (s) =>
+                  /\b(?:iex|invoke-expression)\b/.test(s) &&
+                  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile|net\.webclient)\b/.test(s),
+              },
+              {
+                name: 'ps_pipe_exec',
+                test: (s) =>
+                  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest|curl|wget)\b[\s\S]{0,240}\|\s*(?:iex|invoke-expression|sh|bash|pwsh|powershell)\b/.test(s),
+              },
+              {
+                name: 'ps_format_obfuscated_download',
+                test: (s) =>
+                  /\b(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b/.test(s) &&
+                  /\{0\}[\s\S]{0,80}-f\s*["']/.test(s),
+              },
+              {
+                name: 'ps_encoded_command',
+                test: (s) =>
+                  /\b(?:powershell|pwsh)(?:\.exe)?\b[\s\S]{0,120}(?:\s|^)-(?:e|en|enc|enco|encod|encode|encodedcommand)\s+[a-z0-9+/=]{24,}/.test(s),
+              },
+              {
+                name: 'ps_hidden_bypass_remote',
+                test: (s) =>
+                  /\b(?:powershell|pwsh)(?:\.exe)?\b/.test(s) &&
+                  /(?:-(?:w|windowstyle)\s+hidden|-(?:ep|executionpolicy)\s+bypass)/.test(s) &&
+                  /(?:https?:\/\/|\b(?:irm|iwr|iex|downloadstring)\b|-f\s*["'])/.test(s),
+              },
+              {
+                name: 'lolbin_remote_exec',
+                test: (s) =>
+                  /\bmshta(?:\.exe)?\s+(?:https?:\/\/|vbscript:|javascript:)/.test(s) ||
+                  /\bcertutil(?:\.exe)?\b[^\n]*-urlcache/.test(s) ||
+                  /\bbitsadmin(?:\.exe)?\b[^\n]*\/transfer/.test(s),
+              },
+              {
+                name: 'curl_pipe_shell',
+                test: (s) =>
+                  /\bcurl(?:\.exe)?\b[^\n]*https?:\/\/[^\n]*\|\s*(?:cmd|powershell|pwsh|sh|bash)\b/.test(s),
+              },
+            ];
+
+            const matched = rules.find((rule) => rule.test(norm));
+            if (!matched) {
+              core.info(`Comment #${comment.id} by @${comment.user?.login ?? 'unknown'} passed anti-spam checks.`);
+              return;
+            }
+
+            await github.rest.issues.deleteComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: comment.id,
+            });
+
+            core.warning(
+              `[anti-spam] Deleted comment #${comment.id} on issue #${context.payload.issue?.number} by @${comment.user?.login ?? 'unknown'} (rule: ${matched.name}).`,
+            );
