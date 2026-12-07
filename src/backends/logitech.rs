@@ -968,16 +968,75 @@ fn decode_battery(feature: u16, data: &[u8]) -> Option<Battery> {
                 level,
             })
         }
-        BATTERY_VOLTAGE => Some(Battery {
-            percent: None,
-            estimated_percent: (data[2] & 0x20 != 0).then_some(5),
-            voltage_mv: Some(u16::from_be_bytes([data[0], data[1]])),
-            charging: Some(data[2] & 0x80 != 0),
-            approximate: true,
-            level: (data[2] & 0x20 != 0).then_some(BatteryLevel::Critical),
-        }),
+        BATTERY_VOLTAGE => {
+            let voltage_mv = u16::from_be_bytes([data[0], data[1]]);
+            let charging = data[2] & 0x80 != 0;
+            let critical = data[2] & 0x20 != 0;
+            // 充电中上报的是充电电压（实机刚开始充电就到 4.2V），不代表电量，不能折算；
+            // 此时只认设备自报的「已充满」（低两位的 bit0）。
+            let full = charging && !critical && data[2] & 0x01 != 0;
+            let level = if full {
+                Some(BatteryLevel::Full)
+            } else {
+                critical.then_some(BatteryLevel::Critical)
+            };
+            // 设备只报电压时没有精确百分比；放电时按单节锂电池对照表折算，并保持为估算值。
+            let from_voltage = if charging { None } else { voltage_percent(voltage_mv) };
+            Some(Battery {
+                percent: None,
+                estimated_percent: from_voltage.or_else(|| level.map(level_estimate)),
+                voltage_mv: Some(voltage_mv),
+                charging: Some(charging),
+                approximate: true,
+                level,
+            })
+        }
         _ => None,
     }
+}
+
+// 单节锂电池的电压-电量对照表（mV, %），与 Solaar 的 estimate_battery_level_percentage 一致。
+const VOLTAGE_PERCENT: [(u16, u8); 13] = [
+    (4186, 100),
+    (4067, 90),
+    (3989, 80),
+    (3922, 70),
+    (3859, 60),
+    (3811, 50),
+    (3778, 40),
+    (3751, 30),
+    (3717, 20),
+    (3671, 10),
+    (3646, 5),
+    (3579, 2),
+    (3500, 0),
+];
+
+/// 只在单节锂电池的合理电压区间内折算；0 或区间外的读数不视为电池电压。
+fn voltage_percent(voltage_mv: u16) -> Option<u8> {
+    if !(3000..=4400).contains(&voltage_mv) {
+        return None;
+    }
+    let [first, ..] = VOLTAGE_PERCENT;
+    let [.., last] = VOLTAGE_PERCENT;
+    if voltage_mv >= first.0 {
+        return Some(first.1);
+    }
+    if voltage_mv <= last.0 {
+        return Some(last.1);
+    }
+    for pair in VOLTAGE_PERCENT.windows(2) {
+        let (high_mv, high) = pair[0];
+        let (low_mv, low) = pair[1];
+        if !(low_mv..=high_mv).contains(&voltage_mv) {
+            continue;
+        }
+        // 相邻两点之间线性插值并四舍五入。
+        let span = u32::from(high_mv - low_mv);
+        let offset = u32::from(voltage_mv - low_mv) * u32::from(high - low);
+        return Some(((offset + span / 2) / span) as u8 + low);
+    }
+    None
 }
 
 fn decode_current_dpi(data: &[u8]) -> Option<u16> {
@@ -2059,6 +2118,35 @@ mod tests {
         assert!(steps.lock().unwrap().is_empty());
     }
 
+    #[test]
+    fn voltage_only_mouse_reports_charging_without_a_percentage() {
+        // 实机 G502 LIGHTSPEED 充电时的事务：0x1004/0x1000 不存在，0x1001 在索引 6，
+        // 回包 10 63 80 = 4195 mV、正在充电。整条读取路径都不能把它折算成百分比。
+        let (channel, steps) = channel(vec![
+            ping(),
+            Step {
+                address: None,
+                feature: 0,
+                function: 0,
+                parameters: vec![0, 3],
+                reply: Reply::Error(0xff, 2),
+            },
+            data(0, 0, &[0x10, 4], &[0]),
+            data(0, 0, &[0x10, 0], &[0]),
+            data(0, 0, &[0x10, 1], &[6]),
+            data(6, 0, &[], &[0x10, 0x63, 0x80]),
+        ]);
+        let snapshot = Session::from_channel(channel, &target())
+            .unwrap()
+            .read_snapshot(&target(), false)
+            .unwrap();
+        let battery = snapshot.battery.unwrap();
+        assert_eq!(battery.voltage_mv, Some(4195));
+        assert_eq!(battery.charging, Some(true));
+        assert_eq!(battery.display_percent(), None);
+        assert!(steps.lock().unwrap().is_empty());
+    }
+
     #[derive(Default)]
     struct SnapshotChannel {
         unit: Option<[u8; 4]>,
@@ -2470,7 +2558,48 @@ mod tests {
             let b = decode_legacy_battery(7, &[raw, 0, 0]).unwrap();
             assert_eq!(b.display_percent().unwrap().label(true), format!("≈{estimated}%"));
         }
-        assert!(decode_battery(BATTERY_VOLTAGE, &[0x10, 0, 0]).unwrap().display_percent().is_none());
+        // 电压读数始终是估算值：percent 保持为空，只给出带 ≈ 的 estimated_percent。
+        let voltage = decode_battery(BATTERY_VOLTAGE, &[0x10, 0, 0]).unwrap();
+        assert_eq!(voltage.voltage_mv, Some(0x1000));
+        assert_eq!(voltage.display_percent().unwrap().label(true), "≈92%");
+        assert!(decode_battery(BATTERY_VOLTAGE, &[0, 0, 0]).unwrap().display_percent().is_none());
+    }
+    #[test]
+    fn battery_voltage_is_estimated_from_a_single_cell_table() {
+        for (millivolt, percent) in [(4186, 100), (4067, 90), (3811, 50), (3500, 0)] {
+            assert_eq!(voltage_percent(millivolt), Some(percent));
+        }
+        // 相邻两点之间线性插值：4096 mV 位于 4067（90%）与 4186（100%）之间。
+        assert_eq!(voltage_percent(4096), Some(92));
+        assert_eq!(voltage_percent(4166), Some(98));
+        // 两端夹紧；区间外和 0 V 不当作电池电压。
+        assert_eq!(voltage_percent(4400), Some(100));
+        assert_eq!(voltage_percent(3000), Some(0));
+        assert_eq!(voltage_percent(0), None);
+        assert_eq!(voltage_percent(2999), None);
+        assert_eq!(voltage_percent(4401), None);
+        // 放电时：bit5 临界档位保留，百分比仍按电压折算。
+        let low = decode_battery(BATTERY_VOLTAGE, &[0x0D, 0xB8, 0x20]).unwrap();
+        assert_eq!(low.voltage_mv, Some(3512));
+        assert_eq!(low.charging, Some(false));
+        assert_eq!(low.level, Some(BatteryLevel::Critical));
+        assert_eq!(low.display_percent().unwrap().label(true), "≈0%");
+        // 充电中上报的是充电电压而非电池电量对应的电压：不折算（实机刚开始充电就是 4195 mV）。
+        let charging = decode_battery(BATTERY_VOLTAGE, &[0x10, 0x63, 0x80]).unwrap();
+        assert_eq!(charging.voltage_mv, Some(4195));
+        assert_eq!(charging.charging, Some(true));
+        assert_eq!(charging.level, None);
+        assert_eq!(charging.display_percent(), None);
+        // 插着线但未在充电（低两位 = 0b10）同样不折算。
+        let plugged = decode_battery(BATTERY_VOLTAGE, &[0x10, 0x63, 0x82]).unwrap();
+        assert_eq!(plugged.charging, Some(true));
+        assert_eq!(plugged.display_percent(), None);
+        // 充电中只有设备自报「已充满」（低两位 bit0）时才给出粗略档位。
+        let full = decode_battery(BATTERY_VOLTAGE, &[0x10, 0x63, 0x81]).unwrap();
+        assert_eq!(full.charging, Some(true));
+        assert_eq!(full.percent, None);
+        assert_eq!(full.level, Some(BatteryLevel::Full));
+        assert_eq!(full.display_percent().unwrap().label(true), "≈90%");
     }
     #[test]
     fn dpi_ranges_are_validated_before_any_device_write() {

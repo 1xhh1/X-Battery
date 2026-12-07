@@ -1112,6 +1112,21 @@ mod device_label_tests {
     }
 
     #[test]
+    fn charging_without_a_percentage_is_reported_as_charging_not_low() {
+        // 只报电压的型号（如 G502 LIGHTSPEED）充电时无法折算电量：显示正在充电，不给错误数字。
+        let reading = DeviceReading {
+            connected: true,
+            quality: ReadingQuality::Live,
+            battery: Some(Battery { percent: None, estimated_percent: None, charging: Some(true),
+                voltage_mv: Some(4195), approximate: true, level: None }),
+            ..Default::default()
+        };
+        assert_eq!(home_device_labels(&reading), (crate::tr!("正在充电"), crate::tr!("正在为设备充电")));
+        assert_eq!(reading.battery_text(true), "—");
+        assert!(!reading.is_low());
+    }
+
+    #[test]
     fn ring_color_follows_custom_low_threshold() {
         let theme = &crate::ui::theme::LIGHT;
         assert_eq!(super::ring_color(theme, true, false, 25, 30), theme.red);
