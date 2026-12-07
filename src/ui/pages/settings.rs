@@ -36,6 +36,9 @@ pub fn settings_header(p: &mut Painter, ui: &mut Ui, d: &Data, f: &Frame) {
             }
             p.text(label, r, 12.5, false, p.t.text2, Align::Center);
         }
+        if section == SettingsSection::About && d.feedback_unread > 0 {
+            p.dot(r.right() - 14.0, r.y + 8.5, 3.2, p.t.red);
+        }
         ui.chrome_hot(r, act);
     }
     p.hline(c.x, c.x + c.w, c.y + 44.0, p.t.border);
@@ -680,14 +683,36 @@ fn settings_about(p: &mut Painter, ui: &mut Ui, d: &Data, c: &mut Cursor) {
         p.round(icon_box, 8.0, sunken);
         feedback_icons::draw(p, icon,
             R::new(icon_box.cx() - 10.0, icon_box.cy() - 10.0, 20.0, 20.0), t.text2);
+        let has_unread = act == Act::FeedbackHistory && d.feedback_unread > 0;
+        if has_unread {
+            p.dot(icon_box.right() - 3.0, icon_box.y + 3.0, 4.0, t.red);
+        }
         let text_x = icon_box.right() + 12.0;
         let control = R::new(row.right() - 18.0 - 86.0, row.cy() - 18.0, 86.0, 36.0);
         let text_w = control.x - text_x - 16.0;
         p.text(title, R::new(text_x, row.y + 14.0, text_w, 22.0),
             14.0, false, t.text, Align::Left);
-        p.text(description, R::new(text_x, row.y + 41.0, text_w, 19.0),
-            12.0, false, t.text2, Align::Left);
+        let unread_desc = if has_unread {
+            Some(if crate::i18n::english() {
+                format!("{} feedback item(s) have new developer replies", d.feedback_unread)
+            } else {
+                format!("有 {} 条反馈收到了开发者新回复，点击查看", d.feedback_unread)
+            })
+        } else {
+            None
+        };
+        p.text(
+            unread_desc.as_deref().unwrap_or(description),
+            R::new(text_x, row.y + 41.0, text_w, 19.0),
+            12.0,
+            has_unread,
+            if has_unread { t.red } else { t.text2 },
+            Align::Left,
+        );
         draw_button(p, ui, control, label, act, false);
+        if has_unread {
+            p.dot(control.right() - 4.0, control.y + 4.0, 3.5, t.red);
+        }
     }
     let foot = R::new(x, support.bottom() + 25.0, w, 19.0);
     p.text(tr("X-Battery · Windows 外设电量与设置", "X-Battery · Windows peripheral batteries and settings"),

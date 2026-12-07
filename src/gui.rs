@@ -1041,6 +1041,8 @@ struct Shared {
     results: VecDeque<CmdResult>,
     /// 下一轮要不要读全量。
     want_full: bool,
+    /// 本地有未读开发者回复的反馈数量。
+    feedback_unread: usize,
 }
 
 impl Shared {
@@ -1265,6 +1267,7 @@ impl Shared {
             pending: VecDeque::new(),
             results: VecDeque::new(),
             want_full: false,
+            feedback_unread: 0,
         }
     }
 
@@ -2010,7 +2013,12 @@ fn ask_confirm_owned(hwnd: win32::Handle, title: &str, text: &str) -> bool {
 // ==================== 入口 ====================
 
 /// 启动 GUI。返回时进程就要退出了。
-pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result<(), String> {
+pub fn run(
+    start_hidden: bool,
+    after_update: bool,
+    start_update: bool,
+    open_feedback: Option<u64>,
+) -> Result<(), String> {
     crate::diagnostics::install_panic_hook(APP_VERSION);
     let cfg = settings::load();
     crate::i18n::apply(cfg.language);
@@ -2199,24 +2207,38 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
     }
     let signal = Arc::new(Signal::new(cfg.refresh_interval_sec));
     let store_updates = Rc::new(StoreUpdates::new(hwnd));
-    store_updates.controller.consume_pending_action();
+    let initial_feedback_open =
+        open_feedback.or_else(|| store_updates.controller.consume_pending_action());
+    let pending_feedback_open = Rc::new(Cell::new(initial_feedback_open));
     if start_update {
         store_updates.controller.request_update();
     }
     let sender = notice.sender();
+    if initial_feedback_open.is_some() {
+        sender.notice();
+    }
     let audio = crate::audio::Controls::new(move || sender.notice());
     let popup = Rc::new(crate::ui::tray_popup::Popup::new(sender, audio.clone())?);
     let name_dialog = crate::ui::device_name::Dialog::new(&window, sender)?;
     let capture_signal = Arc::clone(&signal);
     let feedback_shared = Arc::clone(&shared);
-    let feedback_dialog = crate::ui::feedback::Dialog::new(&window, sender,
-        move || capture_signal.request_refresh(), Some(Box::new(move || feedback_candidates(&lock_shared(&feedback_shared)))))?;
+    let feedback_dialog = Rc::new(crate::ui::feedback::Dialog::new(
+        &window,
+        sender,
+        move || capture_signal.request_refresh(),
+        Some(Box::new(move || feedback_candidates(&lock_shared(&feedback_shared)))),
+    )?);
 
     {
         let shared_a = Arc::clone(&shared);
         std::thread::spawn(move || {
             let st = crate::autostart::state();
-            lock_shared(&shared_a).autostart = st;
+            let unread = crate::feedback::client::unread_reply_count();
+            {
+                let mut s = lock_shared(&shared_a);
+                s.autostart = st;
+                s.feedback_unread = unread;
+            }
             sender.notice();
         });
     }
@@ -2353,6 +2375,7 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
                 audio: &audio,
                 basic: record.as_ref().and_then(|record| record.basic.as_ref()),
                 store: store_p.view(),
+                feedback_unread: lock_shared(&shared_p).feedback_unread,
             };
             canvas::draw_frame(inner, fonts, ui, args, &theme, &data)
         }));
@@ -2685,6 +2708,14 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
     let store_min = Rc::clone(&store_updates);
     let signal_min = Arc::clone(&signal);
     let store_e = Rc::clone(&store_updates);
+    let feedback_dialog_min = Rc::clone(&feedback_dialog);
+    let pending_feedback_open_min = Rc::clone(&pending_feedback_open);
+    let pending_feedback_open_e = Rc::clone(&pending_feedback_open);
+    let sender_min = sender;
+    let feedback_next_poll = Cell::new(
+        std::time::Instant::now() + std::time::Duration::from_secs(30),
+    );
+    let feedback_poll_in_flight = Arc::new(AtomicBool::new(false));
     let session_ending = Rc::new(Cell::new(false));
     let session_ending_min = Rc::clone(&session_ending);
     let session_ending_e = Rc::clone(&session_ending);
@@ -2724,8 +2755,70 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
                 }
                 return Some(0);
             }
+            if msg == crate::store::WM_FEEDBACK_OPEN {
+                if wp > 0 {
+                    pending_feedback_open_min.set(Some(wp as u64));
+                    sender_min.notice();
+                }
+                return Some(0);
+            }
             if msg == 0x0113 && wp == STORE_TIMER {
                 if !session_ending_min.get() {
+                    // 按需低频检查未关闭反馈的新开发者回复：启动后 30 秒首查，此后每 45 分钟查一次；
+                    // 本地无未关闭反馈时 poll_unread_replies 直接零流量返回。
+                    let now = std::time::Instant::now();
+                    if !crate::mock::enabled()
+                        && now >= feedback_next_poll.get()
+                        && !feedback_poll_in_flight.swap(true, Ordering::AcqRel)
+                    {
+                        feedback_next_poll.set(now + std::time::Duration::from_secs(45 * 60));
+                        let active_number = feedback_dialog_min.active_thread_number();
+                        let shared_fb = Arc::clone(&shared_language);
+                        let in_flight = Arc::clone(&feedback_poll_in_flight);
+                        let notify_sender = sender_min;
+                        let spawned = std::thread::Builder::new()
+                            .name("feedback-reply-poll".into())
+                            .spawn(move || {
+                                struct ResetOnDrop(Arc<AtomicBool>);
+                                impl std::ops::Drop for ResetOnDrop {
+                                    fn drop(&mut self) {
+                                        self.0.store(false, Ordering::Release);
+                                    }
+                                }
+                                let _guard = ResetOnDrop(in_flight);
+                                let outcome =
+                                    crate::feedback::client::poll_unread_replies(active_number);
+                                let changed = {
+                                    let mut s = lock_shared(&shared_fb);
+                                    let prev = s.feedback_unread;
+                                    s.feedback_unread = outcome.unread_count;
+                                    prev != outcome.unread_count
+                                };
+                                if changed {
+                                    notify_sender.notice();
+                                }
+                                if crate::notifications::supported() {
+                                    for item in outcome.new_notices.into_iter().take(3) {
+                                        match crate::notifications::show_feedback_reply(
+                                            item.number,
+                                            &item.device_name,
+                                        ) {
+                                            Ok(()) => crate::feedback::client::mark_reply_notified(
+                                                item.number,
+                                                item.reply_id,
+                                            ),
+                                            Err(error) => crate::diagnostics::event_once(
+                                                "feedback_reply_notification_failed",
+                                                &error,
+                                            ),
+                                        }
+                                    }
+                                }
+                            });
+                        if spawned.is_err() {
+                            feedback_poll_in_flight.store(false, Ordering::Release);
+                        }
+                    }
                     let (auto_check, notify_updates) = {
                         let s = lock_shared(&shared_language);
                         (s.cfg.auto_check_updates, s.cfg.notify_updates)
@@ -2856,6 +2949,29 @@ pub fn run(start_hidden: bool, after_update: bool, start_update: bool) -> Result
 
             E::OnNotice => {
                 feedback_dialog.poll();
+                if let Some(unread) = feedback_dialog.take_unread_update() {
+                    let mut s = lock_shared(&shared_e);
+                    if s.feedback_unread != unread {
+                        s.feedback_unread = unread;
+                        drop(s);
+                        canvas.invalidate();
+                    }
+                }
+                if let Some(number) = pending_feedback_open_e.take() {
+                    unsafe {
+                        win32::ShowWindow(hwnd, 9);
+                        win32::SetForegroundWindow(hwnd);
+                    }
+                    let (devices, dark) = {
+                        let s = lock_shared(&shared_e);
+                        (
+                            feedback_candidates(&s),
+                            crate::ui::theme::resolve(&s.cfg.theme)
+                                == crate::ui::theme::Mode::Dark,
+                        )
+                    };
+                    feedback_dialog.show_issue(&window, devices, dark, number);
+                }
                 lock_shared(&shared_e).expire_readings();
                 for request in name_dialog.take_requests() {
                     crate::diagnostics::event(

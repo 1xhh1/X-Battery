@@ -299,6 +299,7 @@ mod tests {
             status: client::Status::Completed,
             number: Some(number),
             url: Some(format!("https://github.com/youmikk/X-Battery/issues/{number}")),
+            unread_reply: false,
         }
     }
 

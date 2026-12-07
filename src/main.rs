@@ -202,6 +202,7 @@ const ERROR_ALREADY_EXISTS: u32 = 183;
 enum NotificationAction {
     UpdateNow,
     Dismiss,
+    OpenFeedback(u64),
 }
 
 impl NotificationAction {
@@ -212,6 +213,9 @@ impl NotificationAction {
             Some(Self::UpdateNow)
         } else if normalized == notifications::DISMISS_ACTION_URI {
             Some(Self::Dismiss)
+        } else if let Some(rest) = normalized.strip_prefix(notifications::FEEDBACK_ACTION_PREFIX) {
+            let number = rest.parse::<u64>().ok()?;
+            (number > 0 && usize::try_from(number).is_ok()).then_some(Self::OpenFeedback(number))
         } else {
             None
         }
@@ -221,6 +225,12 @@ impl NotificationAction {
 fn post_store_action(code: usize) -> bool {
     let hwnd = existing_window();
     !hwnd.is_null() && unsafe { win32::PostMessageW(hwnd, store::WM_STORE_ACTION, code, 0) != 0 }
+}
+
+fn post_feedback_open(number: u64) -> bool {
+    let Ok(code) = usize::try_from(number) else { return false; };
+    let hwnd = existing_window();
+    !hwnd.is_null() && unsafe { win32::PostMessageW(hwnd, store::WM_FEEDBACK_OPEN, code, 0) != 0 }
 }
 
 /// 当协议进程撞上已有实例（但对方可能刚拿到互斥锁、尚未创建主窗口）时的可靠交接：
@@ -246,27 +256,55 @@ where
     }
 }
 
-fn dispatch_notification_action_with<FPost, FDismiss, FLaunch>(
+fn handoff_already_running_feedback_with<FPost, FSave>(
+    number: u64,
+    mut try_post: FPost,
+    mut persist_pending: FSave,
+) -> ExitCode
+where
+    FPost: FnMut(u64) -> bool,
+    FSave: FnMut(store::PendingAction) -> Result<(), String>,
+{
+    if try_post(number) {
+        return ExitCode::SUCCESS;
+    }
+    if persist_pending(store::PendingAction::OpenFeedback(store::local_day(), number)).is_ok() {
+        let _ = try_post(number);
+        ExitCode::SUCCESS
+    } else if try_post(number) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn dispatch_notification_action_with<FPost, FPostFeedback, FDismiss, FLaunch, FLaunchFeedback>(
     action: NotificationAction,
     mut try_post: FPost,
+    mut try_post_feedback: FPostFeedback,
     mut dismiss_offline: FDismiss,
     mut launch_update_bg: FLaunch,
+    mut launch_feedback: FLaunchFeedback,
 ) -> ExitCode
 where
     FPost: FnMut(usize) -> bool,
+    FPostFeedback: FnMut(u64) -> bool,
     FDismiss: FnMut() -> Result<(), String>,
     FLaunch: FnMut() -> ExitCode,
+    FLaunchFeedback: FnMut(u64) -> ExitCode,
 {
-    let code = match action {
-        NotificationAction::UpdateNow => store::STORE_ACTION_UPDATE_NOW,
-        NotificationAction::Dismiss => store::STORE_ACTION_DISMISS,
-    };
-    if try_post(code) {
-        return ExitCode::SUCCESS;
-    }
     match action {
-        NotificationAction::UpdateNow => launch_update_bg(),
+        NotificationAction::UpdateNow => {
+            if try_post(store::STORE_ACTION_UPDATE_NOW) {
+                ExitCode::SUCCESS
+            } else {
+                launch_update_bg()
+            }
+        }
         NotificationAction::Dismiss => {
+            if try_post(store::STORE_ACTION_DISMISS) {
+                return ExitCode::SUCCESS;
+            }
             if dismiss_offline().is_ok() {
                 let _ = try_post(store::STORE_ACTION_DISMISS);
                 ExitCode::SUCCESS
@@ -276,16 +314,25 @@ where
                 ExitCode::FAILURE
             }
         }
+        NotificationAction::OpenFeedback(number) => {
+            if try_post_feedback(number) {
+                ExitCode::SUCCESS
+            } else {
+                launch_feedback(number)
+            }
+        }
     }
 }
 
-/// 处理通知按钮触发的协议回调：向已在后台运行的主窗口发送消息，不强行唤起主界面。
+/// 处理通知按钮触发的协议回调：更新动作在后台执行，反馈通知直达对应反馈详情页。
 fn dispatch_notification_action(action: NotificationAction) -> ExitCode {
     dispatch_notification_action_with(
         action,
         post_store_action,
+        post_feedback_open,
         store::dismiss_offline,
         || run_gui(GuiLaunch::UpdateNowBackground),
+        |number| run_gui(GuiLaunch::OpenFeedback(number)),
     )
 }
 
@@ -296,9 +343,20 @@ enum GuiLaunch {
     AfterUpdate,
     AfterUpdateBackground,
     UpdateNowBackground,
+    OpenFeedback(u64),
 }
 
 impl GuiLaunch {
+    fn source_name(self) -> &'static str {
+        match self {
+            Self::Manual => "Manual",
+            Self::Autostart => "Autostart",
+            Self::AfterUpdate => "AfterUpdate",
+            Self::AfterUpdateBackground => "AfterUpdateBackground",
+            Self::UpdateNowBackground => "UpdateNowBackground",
+            Self::OpenFeedback(_) => "OpenFeedback",
+        }
+    }
     fn parse(args: &[String]) -> Option<Self> {
         match args {
             [] => Some(Self::Manual),
@@ -394,8 +452,9 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
         Instance::Unavailable => ("unavailable", false),
     };
     let pid = std::process::id();
+    let source = launch.source_name();
     diagnostics::event("app_launch", &format!(
-        "source={launch:?} packaged={} pid={pid} parent={:?} instance={instance_state} activated={activated}",
+        "source={source} packaged={} pid={pid} parent={:?} instance={instance_state} activated={activated}",
         autostart::is_packaged(), win32::parent_exe_name(pid),
     ));
     let _guard = match instance {
@@ -404,6 +463,13 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
             if launch == GuiLaunch::UpdateNowBackground {
                 return handoff_already_running_update_with(
                     post_store_action,
+                    store::save_pending_action,
+                );
+            }
+            if let GuiLaunch::OpenFeedback(number) = launch {
+                return handoff_already_running_feedback_with(
+                    number,
+                    post_feedback_open,
                     store::save_pending_action,
                 );
             }
@@ -423,7 +489,11 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
     );
     let after_update = matches!(launch, GuiLaunch::AfterUpdate | GuiLaunch::AfterUpdateBackground);
     let start_update = launch == GuiLaunch::UpdateNowBackground;
-    match gui::run(start_hidden, after_update, start_update) {
+    let open_feedback = match launch {
+        GuiLaunch::OpenFeedback(number) => Some(number),
+        _ => None,
+    };
+    match gui::run(start_hidden, after_update, start_update, open_feedback) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             // GUI 起不来时控制台已经没了，唯一的告知途径是消息框 + 日志文件。
@@ -957,6 +1027,16 @@ mod launch_tests {
             NotificationAction::parse(&["xbattery-action://dismiss-update/".into()]),
             Some(NotificationAction::Dismiss),
         );
+        assert_eq!(
+            NotificationAction::parse(&["xbattery-action://feedback/18".into()]),
+            Some(NotificationAction::OpenFeedback(18)),
+        );
+        assert_eq!(
+            NotificationAction::parse(&["XBATTERY-ACTION://FEEDBACK/42/".into()]),
+            Some(NotificationAction::OpenFeedback(42)),
+        );
+        assert_eq!(NotificationAction::parse(&["xbattery-action://feedback/0".into()]), None);
+        assert_eq!(NotificationAction::parse(&["xbattery-action://feedback/abc".into()]), None);
         assert_eq!(NotificationAction::parse(&["xbattery-action://other".into()]), None);
         assert_eq!(NotificationAction::parse(&[]), None);
     }
@@ -1001,6 +1081,7 @@ mod launch_tests {
                 posts.set(posts.get() + 1);
                 false
             },
+            |_| unreachable!(),
             || unreachable!(),
             || {
                 let dup = check_instance_named(&name, GuiLaunch::UpdateNowBackground, || {
@@ -1018,10 +1099,28 @@ mod launch_tests {
                     },
                 )
             },
+            |_| unreachable!(),
         );
         assert_eq!(code, ExitCode::SUCCESS);
         assert!(matches!(persisted.get(), Some(store::PendingAction::UpdateNow(_))));
         assert!(posts.get() >= 2);
+
+        // 反馈通知在无 HWND 时同样可靠持久化 OpenFeedback(day, 18)。
+        let fb_saved = Cell::new(None);
+        let fb_code = handoff_already_running_feedback_with(
+            18,
+            |_| false,
+            |action| {
+                fb_saved.set(Some(action));
+                Ok(())
+            },
+        );
+        assert_eq!(fb_code, ExitCode::SUCCESS);
+        assert!(matches!(fb_saved.get(), Some(store::PendingAction::OpenFeedback(_, 18))));
+        assert_eq!(
+            handoff_already_running_feedback_with(18, |_| false, |_| Err("io".into())),
+            ExitCode::FAILURE
+        );
 
         // 若窗口未就绪且持久化也失败，不得静默返回 SUCCESS。
         let failed = handoff_already_running_update_with(|_| false, |_| Err("disk full".into()));

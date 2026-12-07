@@ -4,6 +4,11 @@ use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
 pub const UPDATE_ACTION_URI: &str = "xbattery-action://update-now";
 pub const DISMISS_ACTION_URI: &str = "xbattery-action://dismiss-update";
+pub const FEEDBACK_ACTION_PREFIX: &str = "xbattery-action://feedback/";
+
+pub fn feedback_action_uri(number: u64) -> String {
+    format!("{FEEDBACK_ACTION_PREFIX}{number}")
+}
 
 pub fn supported() -> bool {
     crate::autostart::is_packaged()
@@ -58,6 +63,20 @@ fn update_toast_xml() -> &'static str {
     }
 }
 
+fn feedback_reply_toast_xml(number: u64, device_name: &str) -> String {
+    let name = escape_xml(device_name);
+    let uri = feedback_action_uri(number);
+    if crate::i18n::english() {
+        format!(
+            "<toast launch=\"{uri}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\"><text>New reply to your feedback</text><text>The developer replied to your feedback for {name} (#{number}).</text></binding></visual><actions><action content=\"View reply\" arguments=\"{uri}\" activationType=\"protocol\"/></actions><audio silent=\"false\"/></toast>"
+        )
+    } else {
+        format!(
+            "<toast launch=\"{uri}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\"><text>反馈收到开发者回复</text><text>你提交的「{name}」(#{number}) 收到了新回复，点击查看详情。</text></binding></visual><actions><action content=\"查看回复\" arguments=\"{uri}\" activationType=\"protocol\"/></actions><audio silent=\"false\"/></toast>"
+        )
+    }
+}
+
 fn notification(device_key: &str, device_name: &str, level: u8, threshold: u8) -> windows::core::Result<ToastNotification> {
     let document: XmlDocument = unsafe {
         windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
@@ -93,6 +112,18 @@ fn update_notification() -> windows::core::Result<ToastNotification> {
     Ok(toast)
 }
 
+fn feedback_reply_notification(number: u64, device_name: &str) -> windows::core::Result<ToastNotification> {
+    let document: XmlDocument = unsafe {
+        windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
+    }?.cast()?;
+    document.LoadXml(&HSTRING::from(feedback_reply_toast_xml(number, device_name)))?;
+    let toast = ToastNotification::CreateToastNotification(&document)?;
+    let tag: String = format!("fb-{number}").chars().take(16).collect();
+    toast.SetTag(&HSTRING::from(tag))?;
+    toast.SetGroup(&HSTRING::from("feedback-reply"))?;
+    Ok(toast)
+}
+
 pub fn show_low_battery(device_key: &str, device_name: &str, level: u8, threshold: u8) -> Result<(), String> {
     if !supported() {
         return Err("当前非微软商店版，暂不支持触发 Windows 低电量系统通知".into());
@@ -125,6 +156,19 @@ pub fn show_update_available() -> Result<(), String> {
     let _apartment = crate::winrt::Apartment::open()?;
     let result = (|| -> windows::core::Result<()> {
         let toast = update_notification()?;
+        ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
+    })();
+    result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
+}
+
+/// 检测到用户提交的反馈收到开发者新回复时发送系统 Toast 通知，点击可直达对应反馈详情页。
+pub fn show_feedback_reply(number: u64, device_name: &str) -> Result<(), String> {
+    if !supported() {
+        return Err("当前非微软商店版，暂不支持触发 Windows 反馈回复系统通知".into());
+    }
+    let _apartment = crate::winrt::Apartment::open()?;
+    let result = (|| -> windows::core::Result<()> {
+        let toast = feedback_reply_notification(number, device_name)?;
         ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
     })();
     result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
@@ -171,6 +215,13 @@ mod tests {
             assert!(update_xml.contains("X-Battery"));
             assert!(update_xml.contains(UPDATE_ACTION_URI));
             assert!(update_xml.contains(DISMISS_ACTION_URI));
+            let fb = feedback_reply_notification(18, "DAREU <&> AE6").unwrap();
+            assert_eq!(fb.Tag().unwrap().to_string_lossy(), "fb-18");
+            assert_eq!(fb.Group().unwrap().to_string_lossy(), "feedback-reply");
+            let fb_xml = fb.Content().unwrap().GetXml().unwrap().to_string_lossy();
+            assert!(fb_xml.contains("&lt;&amp;&gt;"));
+            assert!(fb_xml.contains("#18"));
+            assert!(fb_xml.contains("xbattery-action://feedback/18"));
         }).join().unwrap();
     }
 }

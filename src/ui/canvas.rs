@@ -405,7 +405,7 @@ pub fn draw_frame(
                 pages::settings_header(p, ui, data, &frame);
             }
             crate::ui::titlebar::draw(p, a.view_w, theme);
-            crate::ui::titlebar::draw_settings(p, ui, a.view_w);
+            crate::ui::titlebar::draw_settings(p, ui, a.view_w, data.feedback_unread > 0);
             crate::ui::titlebar::draw_buttons(p, a.view_w, theme, is_max, hover_btn);
         },
     );
@@ -1536,6 +1536,7 @@ mod animation_tests {
                         home_visible: false, failure: None, last_checked_day: None,
                         progress: None, downloaded: false, restart_wait_secs: None,
                     },
+                    feedback_unread: 0,
                 };
                 draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)
             }));
@@ -1807,6 +1808,7 @@ mod animation_tests {
                     home_visible: false, failure: None, last_checked_day: None,
                     progress: None, downloaded: false, restart_wait_secs: None,
                 },
+                feedback_unread: 0,
             };
             draw_frame(inner, fonts, ui, args, &crate::ui::theme::LIGHT, &data)
         }));

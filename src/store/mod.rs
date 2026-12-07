@@ -16,8 +16,9 @@ pub const UPDATES_URL: &str = "ms-windows-store://downloadsandupdates";
 pub const RESTART_ARG: &str = "--updated";
 /// 更新前主窗口处于后台隐藏态时，重启后保持静默常驻后台不弹出主窗口。
 pub const RESTART_BACKGROUND_ARG: &str = "--updated-background";
-/// 系统通知按钮通过内部协议向运行中主窗口投递更新动作的消息号与参数。
+/// 系统通知按钮通过内部协议向运行中主窗口投递更新/反馈跳转动作的消息号与参数。
 pub const WM_STORE_ACTION: u32 = 0x8000 + 0x41;
+pub const WM_FEEDBACK_OPEN: u32 = 0x8000 + 0x42;
 pub const STORE_ACTION_UPDATE_NOW: usize = 1;
 pub const STORE_ACTION_DISMISS: usize = 2;
 
@@ -25,6 +26,7 @@ pub const STORE_ACTION_DISMISS: usize = 2;
 pub enum PendingAction {
     UpdateNow(u32),
     Dismiss(u32),
+    OpenFeedback(u32, u64),
 }
 
 impl PendingAction {
@@ -32,15 +34,21 @@ impl PendingAction {
         match self {
             Self::UpdateNow(day) => format!("update-now:{day}"),
             Self::Dismiss(day) => format!("dismiss:{day}"),
+            Self::OpenFeedback(day, number) => format!("open-feedback:{day}:{number}"),
         }
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let (kind, day) = text.trim().split_once(':')?;
-        let day = day.parse::<u32>().ok()?;
+        let mut parts = text.trim().split(':');
+        let kind = parts.next()?;
+        let day = parts.next()?.parse::<u32>().ok()?;
         match kind {
-            "update-now" => Some(Self::UpdateNow(day)),
-            "dismiss" => Some(Self::Dismiss(day)),
+            "update-now" if parts.next().is_none() => Some(Self::UpdateNow(day)),
+            "dismiss" if parts.next().is_none() => Some(Self::Dismiss(day)),
+            "open-feedback" => {
+                let number = parts.next()?.parse::<u64>().ok()?;
+                (parts.next().is_none() && number > 0).then_some(Self::OpenFeedback(day, number))
+            }
             _ => None,
         }
     }
@@ -483,31 +491,34 @@ impl Controller {
         inner.state.pending_update = false;
     }
 
-    /// 消费通知协议进程在主窗口尚未就绪时持久化留下的待处理动作。
-    pub fn consume_pending_action(&self) {
-        if self.pending_action_path.as_os_str().is_empty()
-            || self.inner.borrow().state.phase == Phase::Unsupported
-        {
-            return;
+    /// 消费通知协议进程在主窗口尚未就绪时持久化留下的待处理动作；
+    /// 若待处理动作为跳转反馈详情，返回对应议题号交由 GUI 弹出反馈窗口。
+    pub fn consume_pending_action(&self) -> Option<u64> {
+        if self.pending_action_path.as_os_str().is_empty() {
+            return None;
         }
-        let Some(action) = take_pending_action_at(&self.pending_action_path) else {
-            return;
-        };
+        let action = take_pending_action_at(&self.pending_action_path)?;
         match action {
+            PendingAction::OpenFeedback(day, number) => {
+                return (day == local_day()).then_some(number);
+            }
             PendingAction::UpdateNow(day) => {
-                if day == local_day() {
+                if self.inner.borrow().state.phase != Phase::Unsupported && day == local_day() {
                     self.request_update();
                 }
             }
             PendingAction::Dismiss(day) => {
-                let mut inner = self.inner.borrow_mut();
-                if inner.state.record.dismissed_day.is_none_or(|prev| day >= prev) {
-                    inner.state.dismiss(day);
-                    drop(inner);
-                    self.save();
+                if self.inner.borrow().state.phase != Phase::Unsupported {
+                    let mut inner = self.inner.borrow_mut();
+                    if inner.state.record.dismissed_day.is_none_or(|prev| day >= prev) {
+                        inner.state.dismiss(day);
+                        drop(inner);
+                        self.save();
+                    }
                 }
             }
         }
+        None
     }
 
     pub fn tick(&self, auto_check_enabled: bool) -> bool {
@@ -515,7 +526,15 @@ impl Controller {
             return false;
         }
         let before = self.view();
-        self.consume_pending_action();
+        if let Some(number) = self.consume_pending_action() {
+            if !self.hwnd.is_null() {
+                if let Ok(code) = usize::try_from(number) {
+                    unsafe {
+                        let _ = crate::win32::PostMessageW(self.hwnd, WM_FEEDBACK_OPEN, code, 0);
+                    }
+                }
+            }
+        }
         let pending = self.inner.borrow_mut().pending.take();
         if let Some(pending) = pending {
             self.in_api.set(true);

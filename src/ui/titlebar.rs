@@ -95,7 +95,7 @@ pub fn settings_rect(win_w: f32) -> R {
     R::new(win_w - BTN_W * 4.0, 0.0, BTN_W, TITLE_H)
 }
 
-pub fn draw_settings(p: &mut Painter, ui: &mut crate::ui::widget::Ui, win_w: f32) {
+pub fn draw_settings(p: &mut Painter, ui: &mut crate::ui::widget::Ui, win_w: f32, unread_dot: bool) {
     use crate::ui::widget::{Act, Page};
     ui.chrome_hot(R::new(0.0, 0.0, win_w, TITLE_H), Act::None);
     let r = settings_rect(win_w);
@@ -123,6 +123,9 @@ pub fn draw_settings(p: &mut Painter, ui: &mut crate::ui::widget::Ui, win_w: f32
     teeth.push(teeth[0]);
     p.stroke_path(&teeth, color, 1.0);
     p.dot_ring(r.cx(), r.cy(), 1.8, color, 1.0);
+    if unread_dot {
+        p.dot(r.cx() + 6.5, r.cy() - 5.5, 3.0, p.t.red);
+    }
     ui.chrome_hot(r, act);
 }
 

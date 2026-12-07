@@ -241,6 +241,8 @@ struct Controls {
     scrollbar: Cell<Option<(i32, u32, i32)>>,
     inventory_working: Cell<bool>,
     capture_folder: RefCell<Option<std::path::PathBuf>>,
+    pending_open_issue: Cell<Option<u64>>,
+    unread_update: Cell<Option<usize>>,
     request_capture_refresh: Box<dyn Fn()>,
     snapshot_provider: Option<Box<dyn Fn() -> Vec<Candidate>>>,
 }
@@ -969,14 +971,20 @@ impl Controls {
                         Style::History,
                         false,
                     );
-                    self.tag_last(format!(
-                        "{} · {}",
+                    let badge = format!(
+                        "{}{} · {}",
+                        if entry.unread_reply {
+                            format!("● {} · ", text("新回复", "New reply"))
+                        } else {
+                            String::new()
+                        },
                         entry
                             .number
                             .map(|n| format!("#{n}"))
                             .unwrap_or_else(|| text("待确认", "Unconfirmed").into()),
                         short_date(entry.created_at)
-                    ));
+                    );
+                    self.tag_last(badge);
                     y += 112.0;
                 }
                 self.label(
@@ -2014,12 +2022,33 @@ impl Controls {
                     Err(error) => self.state.borrow_mut().error = error,
                 },
                 ResultMessage::History(result) => match result {
-                    Ok(entries) => self.state.borrow_mut().entries = entries,
-                    Err(e) => self.state.borrow_mut().error = e,
+                    Ok(entries) => {
+                        let unread = entries.iter().filter(|entry| entry.unread_reply).count();
+                        self.unread_update.set(Some(unread));
+                        let target_index = self.pending_open_issue.take().and_then(|target| {
+                            entries.iter().position(|entry| entry.number == Some(target))
+                        });
+                        self.state.borrow_mut().entries = entries;
+                        if let Some(index) = target_index {
+                            self.action(Action::Entry(index));
+                        }
+                    }
+                    Err(e) => {
+                        self.pending_open_issue.set(None);
+                        self.state.borrow_mut().error = e;
+                    }
                 },
                 ResultMessage::Deleted(ids, result) => match result {
                     Ok(()) => {
                         let reset = self.state.borrow_mut().remove_local_entries(&ids);
+                        let unread = self
+                            .state
+                            .borrow()
+                            .entries
+                            .iter()
+                            .filter(|entry| entry.unread_reply)
+                            .count();
+                        self.unread_update.set(Some(unread));
                         if reset {
                             crate::capture::clear();
                             *self.capture_folder.borrow_mut() = None;
@@ -2085,7 +2114,21 @@ impl Controls {
                     }
                     match result {
                         Ok(thread) => {
-                            self.state.borrow_mut().thread = Some(thread);
+                            let number = thread.issue.number;
+                            let unread = client::mark_thread_seen(number, &thread);
+                            self.unread_update.set(Some(unread));
+                            let mut s = self.state.borrow_mut();
+                            if let Some(current) = s.current.as_mut() {
+                                if current.number == Some(number) {
+                                    current.unread_reply = false;
+                                }
+                            }
+                            for entry in &mut s.entries {
+                                if entry.number == Some(number) {
+                                    entry.unread_reply = false;
+                                }
+                            }
+                            s.thread = Some(thread);
                         }
                         Err(e) => self.state.borrow_mut().error = e,
                     }
@@ -3048,6 +3091,8 @@ impl Dialog {
             scrollbar: Cell::new(None),
             inventory_working: Cell::new(false),
             capture_folder: RefCell::new(None),
+            pending_open_issue: Cell::new(None),
+            unread_update: Cell::new(None),
             request_capture_refresh: Box::new(request_capture_refresh),
             snapshot_provider,
         });
@@ -3351,10 +3396,28 @@ impl Dialog {
         })
     }
     pub fn show(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool) {
+        self.controls.pending_open_issue.set(None);
         self.show_mode(owner, devices, dark, history, false);
     }
+    pub fn show_issue(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, number: u64) {
+        self.controls.pending_open_issue.set(Some(number));
+        self.show_mode(owner, devices, dark, true, false);
+    }
     pub fn show_software(&self, owner: &nwg::Window, dark: bool) {
+        self.controls.pending_open_issue.set(None);
         self.show_mode(owner, Vec::new(), dark, false, true);
+    }
+    pub fn active_thread_number(&self) -> Option<u64> {
+        if !self.controls.window.visible() {
+            return None;
+        }
+        let s = self.controls.state.borrow();
+        (s.view == View::Thread)
+            .then(|| s.current.as_ref().and_then(|entry| entry.number))
+            .flatten()
+    }
+    pub fn take_unread_update(&self) -> Option<usize> {
+        self.controls.unread_update.take()
     }
     fn show_mode(&self, owner: &nwg::Window, devices: Vec<Candidate>, dark: bool, history: bool, software: bool) {
         let c = &self.controls;
@@ -3572,6 +3635,7 @@ mod tests {
                 device: draft.device.clone(), description: draft.description.clone(),
                 status: client::Status::Completed, number: Some(123),
                 url: Some("https://github.com/youmikk/X-Battery/issues/123".into()),
+                unread_reply: false,
             };
             sender.send(draft).unwrap();
             ResultMessage::Submitted(Ok(client::SubmitOutcome { entry, pending: false }), None)
@@ -3773,6 +3837,7 @@ mod tests {
             request_id: format!("00000000-0000-4000-8000-{index:012}"), created_at: 1, updated_at: 1,
             category: "battery".into(), device: snapshot_candidate("history", 1, 50).device,
             description: format!("Feedback {index}"), status: client::Status::Pending, number: None, url: None,
+            unread_reply: false,
         }).collect();
         let mut seen = Vec::new();
         for page in 0..7 {
@@ -3826,7 +3891,7 @@ mod tests {
                 request_id: format!("00000000-0000-4000-8000-{index:012}"), created_at: 1, updated_at: 1,
                 category: "battery".into(), device: snapshot_candidate("history", 1, 50).device,
                 description: format!("Feedback {index}"), status: client::Status::Completed,
-                number: Some(index + 1), url: None,
+                number: Some(index + 1), url: None, unread_reply: false,
             }).collect();
         }
         controls.rebuild();
@@ -4438,6 +4503,7 @@ mod tests {
             },
             description: "First feedback description".into(), status: client::Status::Completed,
             number: Some(123), url: Some("https://github.com/youmikk/X-Battery/issues/123".into()),
+            unread_reply: false,
         };
         controls.results.lock().unwrap().push((generation,
             ResultMessage::Submitted(Ok(client::SubmitOutcome { entry, pending: false }), None)));

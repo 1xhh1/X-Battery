@@ -38,4 +38,6 @@ pub struct Data<'a> {
     pub audio: &'a crate::audio::Snapshot,
     pub basic: Option<&'a crate::backends::Snapshot>,
     pub store: crate::store::View,
+    /// 本地存在未读开发者回复的反馈条数（用于设置图标、关于标签与“我的反馈”未读红点）。
+    pub feedback_unread: usize,
 }
