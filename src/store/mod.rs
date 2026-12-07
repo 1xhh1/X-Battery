@@ -16,11 +16,15 @@ pub const UPDATES_URL: &str = "ms-windows-store://downloadsandupdates";
 pub const RESTART_ARG: &str = "--updated";
 /// Windows `RegisterApplicationRestart` 要求进程至少运行满 60 秒才允许系统在更新后自动重启。
 const RESTART_MIN_UPTIME: Duration = Duration::from_secs(60);
+/// 商店安装接口返回 `Completed` 后，给 Windows Restart Manager / AppX 部署服务预留的关闭接管窗口；
+/// 避免抢在系统切换新版本包前就提前重拉旧版本，且不提前注销 `RegisterApplicationRestart`。
+const RESTART_MANAGER_GRACE: Duration = Duration::from_secs(12);
 
 struct Inner {
     state: State,
     pending: Option<Pending>,
     updates: Vec<StorePackageUpdate>,
+    installed_at: Option<Instant>,
 }
 
 pub struct Controller {
@@ -66,6 +70,7 @@ impl Controller {
                 ),
                 pending: None,
                 updates: Vec::new(),
+                installed_at: None,
             }),
             api: RefCell::new(None),
             in_api: Cell::new(false),
@@ -93,6 +98,7 @@ impl Controller {
                 state: State::new(record, supported),
                 pending: None,
                 updates: Vec::new(),
+                installed_at: None,
             }),
             api: RefCell::new(None),
             in_api: Cell::new(false),
@@ -199,6 +205,7 @@ impl Controller {
             let mut inner = self.inner.borrow_mut();
             inner.state.phase = Phase::Installing;
             inner.state.failure = None;
+            inner.installed_at = None;
             inner.state.progress = Some(InstallProgress {
                 stage: InstallStage::Pending,
                 percent: 0,
@@ -379,9 +386,11 @@ impl Controller {
                         stage: InstallStage::Deploying,
                         percent: 100,
                     });
+                    // 保留 `RegisterApplicationRestart` 登记，优先让 Windows Restart Manager
+                    // 在完成新包注册后优雅关闭本进程并拉起新版本；仅超时仍未被系统关闭时才启用助手兜底。
+                    inner.installed_at = Some(Instant::now());
                     drop(inner);
                     self.save();
-                    self.restart();
                 }
                 Ok(Some(Completion::Canceled)) => {
                     crate::diagnostics::event("store_update_canceled", "Store operation canceled");
@@ -418,6 +427,17 @@ impl Controller {
         }
         if self.inner.borrow().state.retry_due(Instant::now()) {
             self.start_check(CheckKind::Automatic);
+        }
+        let fallback_restart_due = {
+            let inner = self.inner.borrow();
+            inner.state.phase == Phase::Installed
+                && self.restart.borrow().is_none()
+                && inner
+                    .installed_at
+                    .is_some_and(|at| at.elapsed() >= RESTART_MANAGER_GRACE)
+        };
+        if fallback_restart_due {
+            self.restart();
         }
         let restart = self.restart.borrow_mut().take();
         if let Some(mut job) = restart {
@@ -494,5 +514,20 @@ mod tests {
         controller.cancel();
         assert_eq!(controller.view().phase, Phase::Canceled);
         assert!(!controller.view().downloaded);
+    }
+
+    #[test]
+    fn installed_phase_waits_for_restart_manager_grace_before_fallback_restart() {
+        let controller = Controller::for_test_phase(Phase::Installed);
+        controller.inner.borrow_mut().installed_at = Some(Instant::now());
+        // 宽限期内不抢跑重启助手，保留系统 Restart Manager 接管机会。
+        controller.tick();
+        assert_eq!(controller.view().phase, Phase::Installed);
+        assert!(controller.restart.borrow().is_none());
+        // 超过宽限期仍未被系统关闭时，进入兜底重启路径（测试环境无包身份会记录为 RestartFailed）。
+        controller.inner.borrow_mut().installed_at =
+            Some(Instant::now() - RESTART_MANAGER_GRACE - Duration::from_secs(1));
+        controller.tick();
+        assert_eq!(controller.view().phase, Phase::RestartFailed);
     }
 }

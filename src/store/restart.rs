@@ -134,24 +134,28 @@ pub fn helper(arguments: &[String]) -> Result<(), String> {
             Ok(())
         },
         || unsafe { crate::win32::WaitForSingleObject(parent.0, 60_000) == 0 },
-        || loop {
-            let result = activate_with_retry(|| {
-                let manager = activation_manager()?;
-                unsafe { manager.ActivateApplication(PCWSTR(application.as_ptr()), PCWSTR(restart.as_ptr()), AO_NONE) }
-                    .map_err(com_failure)
-            }, std::thread::sleep);
-            match result {
-                Ok(pid) => {
-                    crate::diagnostics::event("store_restart_activated", &format!("pid={pid}"));
-                    return Ok(());
-                }
-                Err(error) => {
-                    crate::diagnostics::event("store_restart_failed", &error);
-                    let message = crate::win32::to_wide(&format!("{}\n{error}", crate::ui::feedback::text(
-                        "更新已安装，重新打开失败。", "Update installed. Unable to reopen the app.")));
-                    let title = crate::win32::to_wide("X-Battery");
-                    let choice = unsafe { crate::win32::MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), 0x15) };
-                    if choice != 4 { return Err(error); }
+        || {
+            // 留出短暂缓冲，等待系统完成任何延迟的 MSIX 包切换后再激活应用。
+            std::thread::sleep(Duration::from_millis(1500));
+            loop {
+                let result = activate_with_retry(|| {
+                    let manager = activation_manager()?;
+                    unsafe { manager.ActivateApplication(PCWSTR(application.as_ptr()), PCWSTR(restart.as_ptr()), AO_NONE) }
+                        .map_err(com_failure)
+                }, std::thread::sleep);
+                match result {
+                    Ok(pid) => {
+                        crate::diagnostics::event("store_restart_activated", &format!("pid={pid}"));
+                        return Ok(());
+                    }
+                    Err(error) => {
+                        crate::diagnostics::event("store_restart_failed", &error);
+                        let message = crate::win32::to_wide(&format!("{}\n{error}", crate::ui::feedback::text(
+                            "更新已安装，重新打开失败。", "Update installed. Unable to reopen the app.")));
+                        let title = crate::win32::to_wide("X-Battery");
+                        let choice = unsafe { crate::win32::MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), 0x15) };
+                        if choice != 4 { return Err(error); }
+                    }
                 }
             }
         },

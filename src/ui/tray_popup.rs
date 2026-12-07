@@ -345,9 +345,9 @@ impl Popup {
                             if can_drag && begin_device_drag(&mut state, y) {
                                 move_dragged_device(&mut state, y);
                                 win32::KillTimer(hwnd, ACCORDION_TIMER);
-                                position_window(hwnd, &mut state, false);
                                 win32::SetTimer(hwnd, DRAG_ANIM_TIMER, 16, 0);
                                 drop(state);
+                                position_window(hwnd, &s, false);
                                 InvalidateRect(hwnd, std::ptr::null(), 0);
                                 return Some(0);
                             }
@@ -543,9 +543,10 @@ impl Popup {
                         state.pressed = None;
                         state.mouse_down = None;
                         win32::KillTimer(hwnd, DRAG_ANIM_TIMER);
+                        drop(state);
                         InvalidateRect(hwnd, std::ptr::null(), 0);
                         if collapsed {
-                            position_window(hwnd, &mut state, false);
+                            position_window(hwnd, &s, false);
                         }
                         Some(0)
                     }
@@ -674,10 +675,9 @@ impl Popup {
                     0x0113 if wp == ACCORDION_TIMER => {
                         let finished = {
                             let mut state = s.borrow_mut();
-                            let finished = advance_accordion(&mut state);
-                            position_window(hwnd, &mut state, false);
-                            finished
+                            advance_accordion(&mut state)
                         };
+                        position_window(hwnd, &s, false);
                         UpdateWindow(hwnd);
                         if finished {
                             win32::KillTimer(hwnd, ACCORDION_TIMER);
@@ -685,9 +685,8 @@ impl Popup {
                         Some(0)
                     }
                     0x02e0 => {
-                        // 接受系统在跨屏时建议的 DPI 和位置。
-                        {
-                            let mut state = s.borrow_mut();
+                        // 接受系统在跨屏时建议的 DPI 和位置；使用 try_borrow_mut 防御极端同步重入。
+                        if let Ok(mut state) = s.try_borrow_mut() {
                             state.scale = (wp & 0xffff) as f32 / 96.0;
                             state.work_area = Rect::default();
                             state.last_window_rect = None;
@@ -785,9 +784,8 @@ impl Popup {
             unsafe { ReleaseCapture(); }
         }
         if layout_changed && self.state.borrow().visible {
-            let mut state = self.state.borrow_mut();
-            state.anchor = anchor;
-            position_window(self.hwnd(), &mut state, false);
+            self.state.borrow_mut().anchor = anchor;
+            position_window(self.hwnd(), &self.state, false);
         }
     }
     pub fn refresh_started(&self, generation: u64) {
@@ -809,20 +807,24 @@ impl Popup {
         s.visible || s.dismissed.is_some_and(|t| t.elapsed().as_millis() < 250)
     }
     pub fn show(&self, anchor: Rect) {
-        let mut state = self.state.borrow_mut();
-        state.visible = false;
-        state.dismissed = None;
-        state.hover = None;
-        state.focus = None;
-        state.pressed = None;
-        state.mouse_down = None;
-        state.drag = None;
-        state.anchor = anchor;
-        state.last_window_rect = None;
-        if !position_window(self.hwnd(), &mut state, true) { return; }
-        state.visible = true;
-        let refreshing = state.refreshing.is_some();
-        drop(state);
+        {
+            let mut state = self.state.borrow_mut();
+            state.visible = false;
+            state.dismissed = None;
+            state.hover = None;
+            state.focus = None;
+            state.pressed = None;
+            state.mouse_down = None;
+            state.drag = None;
+            state.anchor = anchor;
+            state.last_window_rect = None;
+        }
+        if !position_window(self.hwnd(), &self.state, true) { return; }
+        let refreshing = {
+            let mut state = self.state.borrow_mut();
+            state.visible = true;
+            state.refreshing.is_some()
+        };
         // Activation can synchronously re-enter the popup handler. Never hold
         // the state borrow across ShowWindow, SetForegroundWindow or SetFocus.
         unsafe {
@@ -834,44 +836,53 @@ impl Popup {
     }
 }
 
-fn position_window(hwnd: Handle, state: &mut State, reveal: bool) -> bool {
-    if reveal || state.work_area.right <= state.work_area.left {
-        let monitor = unsafe { MonitorFromRect(&state.anchor, 2) };
-        if monitor.is_null() {
-            return false;
+fn position_window(hwnd: Handle, state: &RefCell<State>, reveal: bool) -> bool {
+    // SetWindowPos 跨不同 DPI 屏幕时会同步触发 WM_DPICHANGED，必须在调用前释放 RefCell 借用。
+    let (dark_update, move_rect) = {
+        let mut s = state.borrow_mut();
+        let mut dark_update = None;
+        if reveal || s.work_area.right <= s.work_area.left {
+            let monitor = unsafe { MonitorFromRect(&s.anchor, 2) };
+            if monitor.is_null() {
+                return false;
+            }
+            let mut info: win32::MonitorInfo = unsafe { std::mem::zeroed() };
+            info.cb_size = std::mem::size_of::<win32::MonitorInfo>() as u32;
+            if unsafe { win32::GetMonitorInfoW(monitor, &mut info) } == 0 {
+                return false;
+            }
+            s.scale = monitor_scale(monitor);
+            s.work_area = info.rc_work;
+            s.last_window_rect = None;
+            dark_update = Some(theme::resolve(&s.cfg.theme) == theme::Mode::Dark);
         }
-        let mut info: win32::MonitorInfo = unsafe { std::mem::zeroed() };
-        info.cb_size = std::mem::size_of::<win32::MonitorInfo>() as u32;
-        if unsafe { win32::GetMonitorInfoW(monitor, &mut info) } == 0 {
-            return false;
+        let work = s.work_area;
+        let scale = s.scale.max(0.1);
+        s.width = WIDTH.min((work.right - work.left) as f32 / scale - 16.0);
+        let max_height = ((work.bottom - work.top) as f32 / scale - 16.0).max(HEADER + FOOTER + ROW);
+        s.height = s.content_height().min(max_height);
+        if let Some(expanded) = s.expanded.clone() {
+            ensure_expanded_visible(&mut s, &expanded);
         }
-        state.scale = monitor_scale(monitor);
-        state.work_area = info.rc_work;
-        state.last_window_rect = None;
-        let dark = theme::resolve(&state.cfg.theme) == theme::Mode::Dark;
+        let max_offset = s
+            .readings
+            .len()
+            .saturating_sub(s.visible_device_count());
+        s.offset = s.offset.min(max_offset);
+        let (width, height) = (
+            (s.width * scale).round() as i32,
+            (s.height * scale).round() as i32,
+        );
+        let (x, y) = place(s.anchor, work, width, height, (8.0 * scale) as i32);
+        let window_rect = (x, y, width, height);
+        let move_rect = (reveal || s.last_window_rect != Some(window_rect)).then_some(window_rect);
+        (dark_update, move_rect)
+    };
+    if let Some(dark) = dark_update {
         crate::dwm::set_dark_titlebar(hwnd, dark);
     }
-    let work = state.work_area;
-    let scale = state.scale.max(0.1);
-    state.width = WIDTH.min((work.right - work.left) as f32 / scale - 16.0);
-    let max_height = ((work.bottom - work.top) as f32 / scale - 16.0).max(HEADER + FOOTER + ROW);
-    state.height = state.content_height().min(max_height);
-    if let Some(expanded) = state.expanded.clone() {
-        ensure_expanded_visible(state, &expanded);
-    }
-    let max_offset = state
-        .readings
-        .len()
-        .saturating_sub(state.visible_device_count());
-    state.offset = state.offset.min(max_offset);
-    let (width, height) = (
-        (state.width * scale).round() as i32,
-        (state.height * scale).round() as i32,
-    );
-    let (x, y) = place(state.anchor, work, width, height, (8.0 * scale) as i32);
-    let window_rect = (x, y, width, height);
     unsafe {
-        if reveal || state.last_window_rect != Some(window_rect) {
+        if let Some(window_rect @ (x, y, width, height)) = move_rect {
             let positioned = super::canvas::SetWindowPos(
                 hwnd,
                 if reveal {
@@ -886,7 +897,9 @@ fn position_window(hwnd: Handle, state: &mut State, reveal: bool) -> bool {
                 if reveal { 0x10 } else { 0x114 },
             );
             if positioned == 0 { return false; }
-            state.last_window_rect = Some(window_rect);
+            if let Ok(mut s) = state.try_borrow_mut() {
+                s.last_window_rect = Some(window_rect);
+            }
         }
         InvalidateRect(hwnd, std::ptr::null(), 0);
     }

@@ -2681,14 +2681,16 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
     let store_min = Rc::clone(&store_updates);
     let signal_min = Arc::clone(&signal);
     let store_e = Rc::clone(&store_updates);
-    let session_ending = Cell::new(false);
+    let session_ending = Rc::new(Cell::new(false));
+    let session_ending_min = Rc::clone(&session_ending);
+    let session_ending_e = Rc::clone(&session_ending);
     let store_fast_timer = Cell::new(false);
     const STORE_TIMER: usize = 90;
     // 第二个参数是**处理器 id**（nwg 要求 > 0xFFFF），要过滤的消息在回调里判。
     let min_handler =
         nwg::bind_raw_event_handler(&window.handle, 0x10006, move |_h, msg, wp, _lp| {
             if msg == 0x0011 {
-                session_ending.set(true);
+                session_ending_min.set(true);
                 lock_shared(&shared_language).store_update_pending = true;
                 return Some(1);
             }
@@ -2697,7 +2699,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                     signal_min.request_quit();
                     nwg::stop_thread_dispatch();
                 } else {
-                    session_ending.set(false);
+                    session_ending_min.set(false);
                     if !store_min.busy() {
                         lock_shared(&shared_language).store_update_pending = false;
                     }
@@ -2705,7 +2707,7 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                 return Some(0);
             }
             if msg == 0x0113 && wp == STORE_TIMER {
-                if !session_ending.get() {
+                if !session_ending_min.get() {
                     store_min.controller.startup();
                     let main_active = unsafe {
                         win32::IsWindowVisible(hwnd) != 0 && win32::IsIconic(hwnd) == 0
@@ -2772,8 +2774,12 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
         match evt {
             E::OnWindowClose => {
                 let s = lock_shared(&shared_e);
-                let action = store_e.close_action(&s.cfg.close_mode, s.cfg.tray_enabled,
-                    s.cfg.taskbar_widget_enabled && taskbar_updates.host_available());
+                let action = if session_ending_e.get() {
+                    WindowCloseAction::Quit
+                } else {
+                    store_e.close_action(&s.cfg.close_mode, s.cfg.tray_enabled,
+                        s.cfg.taskbar_widget_enabled && taskbar_updates.host_available())
+                };
                 drop(s);
 
                 if action == WindowCloseAction::Ask {
@@ -3331,9 +3337,13 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
     // Stop polling before the final history flush. A slow HID worker may outlive
     // its bounded join, so reject publications after this final cutoff.
     signal.request_quit();
-    join_bounded(history_thread, Duration::from_millis(4000));
-    join_bounded(refresh_thread, Duration::from_millis(4000));
-    for thread in additional_threads { join_bounded(thread, Duration::from_millis(1500)); }
+    // 系统会话结束或 Restart Manager 更新关闭时缩短等待上限，避免超时触发系统强杀。
+    let fast_exit = session_ending.get();
+    let main_join = Duration::from_millis(if fast_exit { 300 } else { 4000 });
+    let aux_join = Duration::from_millis(if fast_exit { 300 } else { 1500 });
+    join_bounded(history_thread, main_join);
+    join_bounded(refresh_thread, main_join);
+    for thread in additional_threads { join_bounded(thread, aux_join); }
     {
         let gate = lock_shared(&shared).history_gate.clone();
         let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());
