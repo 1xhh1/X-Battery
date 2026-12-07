@@ -393,10 +393,23 @@ impl Controls {
         }
         let mut device = if s.software {
             crate::feedback::software::device()
-        } else { s.restored_device.clone().or_else(|| s
-            .selected
-            .and_then(|i| s.devices.get(i).map(|d| d.device.clone())))
-            .unwrap_or_else(|| client::Device {
+        } else if let Some(restored) = s.restored_device.clone() {
+            restored
+        } else if let Some(candidate) = s.selected.and_then(|i| s.devices.get(i)) {
+            let mut device = candidate.device.clone();
+            if needs_optional_identity(candidate) {
+                let brand = self.brand.text().trim().to_string();
+                let model = self.model.text().trim().to_string();
+                if !brand.is_empty() {
+                    device.brand = Some(brand);
+                }
+                if !model.is_empty() {
+                    device.model = Some(model);
+                }
+            }
+            device
+        } else {
+            client::Device {
                 name: format!("{} {}", self.brand.text().trim(), self.model.text().trim())
                     .trim()
                     .into(),
@@ -404,7 +417,8 @@ impl Controls {
                 connection: String::new(),
                 brand: Some(self.brand.text().trim().into()),
                 model: Some(self.model.text().trim().into()),
-            }) };
+            }
+        };
         if !s.software {
             device.connection = ["2.4GHz", "USB", "Bluetooth", "unknown"][s.connection].into();
         }
@@ -603,10 +617,16 @@ impl Controls {
                         "Use the full model from the label, including Pro / Max / generation. No VID/PID lookup needed."),
                         25.0, y, 610.0, 40.0, 10.0, false, true);
                     y += 40.0;
-                } else if device.is_some_and(|device| device.battery == "—") {
+                } else if device.is_some_and(needs_optional_identity) && restored_device.is_none() {
                     y += 10.0;
-                    self.label(text("请确认显示的型号与实物一致；如果有出入，可以选择“列表中没有我的设备”手动补充。",
-                        "Check that the full model matches your device, or select 'My device is not listed' to enter it manually."),
+                    self.label(text("设备品牌（建议填写）", "Brand (recommended)"), 25.0, y, 300.0, 20.0, 11.0, true, false);
+                    self.label(text("完整型号（建议填写）", "Full model (recommended)"), 335.0, y, 300.0, 20.0, 11.0, true, false);
+                    y += 26.0;
+                    self.edit(self.brand.handle, R::new(25.0, y, 300.0, 37.0));
+                    self.edit(self.model.handle, R::new(335.0, y, 300.0, 37.0));
+                    y += 45.0;
+                    self.label(text("当前设备仅显示通用名称或尚未读出电量，补充真实品牌和型号可加快适配排查。",
+                        "This device shows a generic name or unknown battery. Adding the real brand and full model speeds up troubleshooting."),
                         25.0, y, 610.0, 36.0, 10.0, false, true);
                     y += 36.0;
                 }
@@ -1649,6 +1669,8 @@ impl Controls {
                 s.diagnostics_override = None;
                 s.menu = false;
                 drop(s);
+                self.brand.set_text("");
+                self.model.set_text("");
                 self.set_view(View::Form);
             }
             Action::UnknownDevice(index) => {
@@ -2242,6 +2264,29 @@ fn unknown_identifier(device: &crate::feedback::inventory::UnknownDevice) -> Str
 
 fn unknown_name(device: &crate::feedback::inventory::UnknownDevice) -> &str {
     if device.name.is_empty() { text("未知设备", "Unknown device") } else { &device.name }
+}
+
+/// 判断已列出的设备是否仅显示通用名称或尚未读出电量，需要引导用户补充真实品牌和型号。
+fn needs_optional_identity(device: &Candidate) -> bool {
+    if device.battery == "—" {
+        return true;
+    }
+    let lower = device.device.name.to_ascii_lowercase();
+    [
+        "接收器",
+        "receiver",
+        "dongle",
+        "2.4g",
+        "compx",
+        "nano",
+        "standard hid",
+        "wireless mouse",
+        "wireless keyboard",
+        "usb mouse",
+        "usb keyboard",
+    ]
+    .iter()
+    .any(|keyword| lower.contains(keyword))
 }
 
 fn device_note(device: &Candidate) -> String {
@@ -4314,6 +4359,44 @@ mod tests {
         assert_eq!(back_view(View::Diagnostics, true), View::Success);
         assert_eq!(back_view(View::History, false), View::Form);
         assert_eq!(back_view(View::Thread, false), View::History);
+    }
+
+    #[test]
+    fn generic_or_unknown_battery_device_exposes_optional_brand_and_model_fields() {
+        let (_owner, _notice, dialog) = regression_dialog();
+        let controls = &dialog.controls;
+        let candidate = Candidate {
+            key: 1,
+            label: "2.4G 键盘 · 接收器".into(),
+            battery: "—".into(),
+            diagnostics: "Model: 2.4G 键盘 · 接收器\n".into(),
+            interface: None,
+            capture_interface: None,
+            device: client::Device {
+                name: "2.4G 键盘 · 接收器".into(),
+                family: "other".into(),
+                connection: "unknown".into(),
+                brand: None,
+                model: None,
+            },
+        };
+        controls.state.borrow_mut().reopen(vec![candidate], false);
+        controls.state.borrow_mut().attach_diagnostics = false;
+        controls.reset_inputs();
+        controls.rebuild();
+        assert!(controls.edit_rects.borrow().iter().any(|(h, _)| *h == controls.brand.handle));
+        assert!(controls.edit_rects.borrow().iter().any(|(h, _)| *h == controls.model.handle));
+        controls.set_description("Keyboard battery percentage stays blank.");
+        // 不填品牌和型号依然可正常提交
+        let empty_draft = controls.draft();
+        assert!(empty_draft.device.brand.is_none());
+        assert!(empty_draft.device.model.is_none());
+        // 填写品牌和型号后会随反馈一并上报
+        controls.brand.set_text("AULA");
+        controls.model.set_text("F99 Pro");
+        let filled = submit_offline(controls);
+        assert_eq!(filled.device.brand.as_deref(), Some("AULA"));
+        assert_eq!(filled.device.model.as_deref(), Some("F99 Pro"));
     }
 
     #[test]
