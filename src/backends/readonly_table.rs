@@ -472,57 +472,9 @@ const TABLE: &[ProtoEntry] = &[
         family: DeviceFamily::Gamepad,
         proto: ProtoKind::BeitongKp40,
     },
-    // ── 公模只读无线鼠标（Scyrox / VAXEE / 酷冷至尊）─────────
-    ProtoEntry {
-        name: "Scyrox Wireless Mouse",
-        vid: 0x3554,
-        pid: 0xf5f4,
-        usage_page: 0xff02,
-        usage: 0x0002,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CompX17Output,
-    },
-    ProtoEntry {
-        name: "Scyrox Wireless Mouse",
-        vid: 0x3554,
-        pid: 0xf5f7,
-        usage_page: 0xff02,
-        usage: 0x0002,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CompX17Output,
-    },
-    ProtoEntry {
-        name: "Scyrox Wireless Mouse",
-        vid: 0x3554,
-        pid: 0xf517,
-        usage_page: 0xff02,
-        usage: 0x0002,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CompX17Output,
-    },
-    ProtoEntry {
-        name: "Scyrox Mouse",
-        vid: 0x3554,
-        pid: 0xf5f6,
-        usage_page: 0xff02,
-        usage: 0x0002,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CompX17Output,
-    },
-    ProtoEntry {
-        name: "Scyrox Mouse",
-        vid: 0x3554,
-        pid: 0xf515,
-        usage_page: 0xff02,
-        usage: 0x0002,
-        mi: None,
-        family: DeviceFamily::Mouse,
-        proto: ProtoKind::CompX17Output,
-    },
+    // ── 公模只读无线鼠标（VAXEE / 酷冷至尊）─────────
+    // 注：VID=0x3554 / 0x373B 的 FF02:0002 17 字节 CompX 鼠标（如 Scyrox、EWEADN 8K 等）
+    // 均由专用 `CompX` 后端统一接管并保留真实产品名，此处不再重复录入以免同机双显。
     ProtoEntry {
         name: "VAXEE Wireless Mouse",
         vid: 0x3057,
@@ -2139,7 +2091,13 @@ fn capacities_match(proto: ProtoKind, i: &HidInterface) -> bool {
         ProtoKind::DualShock4 { .. } => i.input_len == 64 || i.input_len >= 78,
         ProtoKind::SwitchPro => i.input_len >= 49,
         ProtoKind::BeitongKp40 => i.output_len >= 64 && i.input_len >= 5,
-        ProtoKind::CompX17Output => i.output_len == 17 && i.input_len == 17,
+        ProtoKind::CompX17Output => {
+            i.output_len == 17
+                && i.input_len == 17
+                && !(matches!(i.vendor_id, 0x3554 | 0x373b)
+                    && i.usage_page == 0xff02
+                    && i.usage == 0x0002)
+        }
         ProtoKind::VaxeeFeature => i.feature_len >= 64,
         ProtoKind::CoolerMasterMm => i.output_len >= 4 && i.input_len >= 12,
         ProtoKind::RazerBsV2_2020 => i.feature_len >= 64,
@@ -4778,5 +4736,9 @@ mod tests {
             Some("CHAOS M2 PRO")
         );
         assert!(match_entry(&iface(0x248a, 0x5b2f, 0xff00, 0x0001, 1, (0, 0, 33))).is_none());
+        // VID=0x3554 的 FF02:0002 17B CompX 鼠标（如 EWEADN 8K 3554:F517）由 CompX 后端独占，不得重复认领。
+        for pid in [0xf5f4, 0xf5f7, 0xf517, 0xf5f6, 0xf515] {
+            assert!(match_entry(&iface(0x3554, pid, 0xff02, 0x0002, 1, (17, 17, 0))).is_none());
+        }
     }
 }

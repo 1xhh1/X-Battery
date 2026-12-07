@@ -858,6 +858,13 @@ fn merge_additional_update(shared: &mut Shared, backend: crate::backends::Backen
                 shared.devices.remove(&old_key);
             }
         }
+        if backend == crate::backends::BackendId::ReadonlyTable && shared.devices.values().any(|device|
+            device.basic.as_ref().is_some_and(|other| other.target.backend.precedes_readonly_table()
+                && other.connected && other.target.same_hid_path(&snapshot.target))) { continue; }
+        if backend.precedes_readonly_table() {
+            shared.devices.retain(|_, device| !device.basic.as_ref().is_some_and(|other|
+                other.target.backend == crate::backends::BackendId::ReadonlyTable && other.target.same_hid_path(&snapshot.target)));
+        }
         if backend == crate::backends::BackendId::StandardHid && shared.devices.values().any(|device|
             device.basic.as_ref().is_some_and(|other| other.target.backend.precedes_standard()
                 && other.connected && other.target.same_hid_path(&snapshot.target))) { continue; }

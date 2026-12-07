@@ -282,6 +282,10 @@ impl BackendId {
             | Self::PageCommand | Self::Headset | Self::Keyboard20 | Self::MchoseQhw | Self::MchoseMouse | Self::MchoseModern | Self::VgnRy | Self::MchoseGlw | Self::Edifier | Self::EweadnS9 | Self::EweadnS9Pro | Self::Dareu | Self::EightBitDo | Self::Flydigi | Self::GameSir | Self::GearHub | Self::G3m | Self::AjazzAk980 | Self::Aula | Self::Cherry | Self::Lofree | Self::Nova | Self::Inzone | Self::HyperX | Self::DualSense)
     }
 
+    pub fn precedes_readonly_table(self) -> bool {
+        self.precedes_standard() && self != Self::ReadonlyTable
+    }
+
     pub fn sample_lifetime(self) -> std::time::Duration {
         std::time::Duration::from_secs(match self {
             Self::Thunderobot | Self::LangtuT98 | Self::Pulsar | Self::HecateWireless | Self::HecateG5m => 120,
@@ -519,6 +523,7 @@ fn merge_additional_results(
 ) -> Result<Vec<Snapshot>, String> {
     let mut snapshots: Vec<Snapshot> = Vec::new();
     let mut claimed = std::collections::BTreeSet::new();
+    let mut claimed_dedicated = std::collections::BTreeSet::new();
     let mut failures = Vec::new();
     let mut successful_backends = 0;
     for (backend, result) in results {
@@ -547,10 +552,18 @@ fn merge_additional_results(
                         || !bluetooth::same_physical_device(&other.target, &snapshot.target)
                 });
             }
+            if backend == BackendId::ReadonlyTable
+                && claimed_dedicated.contains(&snapshot.target.channel_key())
+            {
+                continue;
+            }
             if backend == BackendId::StandardHid
                 && claimed.contains(&snapshot.target.channel_key())
             {
                 continue;
+            }
+            if backend.precedes_readonly_table() {
+                claimed_dedicated.insert(snapshot.target.channel_key());
             }
             if backend.precedes_standard() {
                 claimed.insert(snapshot.target.channel_key());
@@ -928,6 +941,20 @@ mod tests {
             assert_eq!(result.len(), 1);
             assert_eq!(result[0].target.backend, backend);
         }
+    }
+
+    #[test]
+    fn dedicated_backend_has_priority_over_readonly_table_on_same_interface() {
+        let result = merge_additional_results([
+            (BackendId::CompX, Ok(vec![reading(BackendId::CompX)])),
+            (
+                BackendId::ReadonlyTable,
+                Ok(vec![reading(BackendId::ReadonlyTable)]),
+            ),
+        ])
+        .unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].target.backend, BackendId::CompX);
     }
 
     #[test]

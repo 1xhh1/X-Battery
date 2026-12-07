@@ -318,6 +318,8 @@ pub(super) fn pending_readings(state: &Shared) -> Vec<crate::device::DeviceReadi
                 .is_some_and(|key| state.devices.contains_key(key))) { continue; }
             if state.devices.values().any(|device| device.basic.as_ref().is_some_and(|snapshot|
                 targets.iter().any(|target| snapshot.target.same_channel(target)
+                    || (target.backend == BackendId::ReadonlyTable && snapshot.target.backend.precedes_readonly_table()
+                        && snapshot.connected && snapshot.target.same_hid_path(target))
                     || (target.backend == BackendId::StandardHid && snapshot.target.backend.precedes_standard()
                         && snapshot.connected && snapshot.target.same_hid_path(target))))) { continue; }
             let target = &targets[0];

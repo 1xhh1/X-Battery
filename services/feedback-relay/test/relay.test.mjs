@@ -262,6 +262,8 @@ test("creates one fixed-repository issue; replay survives coordinator restart wi
   assert.equal(s.github.calls.filter(row => row.method === "POST").length, 1);
   const issue = s.github.issues[0];
   assert.ok(issue.body.includes("应用版本：1\\.4\\.9\\-beta\\.1"));
+  assert.ok(issue.body.includes("### 诊断信息\n\n<details>\n<summary>展开查看诊断信息</summary>\n\n"));
+  assert.ok(issue.body.includes("\n\n</details>"));
   assert.ok(!issue.body.includes(KEY));
   assert.ok(!issue.body.includes("@maintainer"));
   assert.ok(!issue.body.includes("<img"));

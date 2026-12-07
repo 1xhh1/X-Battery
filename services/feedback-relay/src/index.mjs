@@ -213,7 +213,12 @@ export class FeedbackCoordinator {
       if (data.device.brand) sections.push(`品牌：${safe(data.device.brand)}`);
       if (data.device.model) sections.push(`型号：${safe(data.device.model)}`);
       sections.push(`### 问题描述\n\n${safe(data.description)}`);
-      if (data.diagnostics) sections.push(`### 诊断信息\n\n${diagnosticText(data.diagnostics, data.replyKey)}`);
+      if (data.diagnostics) {
+        // 默认折叠冗长的诊断信息与 HID 接口清单，保持 GitHub 议题正文清爽易读。
+        sections.push(
+          `### 诊断信息\n\n<details>\n<summary>展开查看诊断信息</summary>\n\n${diagnosticText(data.diagnostics, data.replyKey)}\n\n</details>`
+        );
+      }
       const images = record.attachments.filter(attachment => attachment.kind !== "capture");
       if (images.length) sections.push("### 截图\n\n" + images.map((image, index) =>
         `![截图 ${index + 1}](${base}/attachments/${image.id})`).join("\n\n"));
