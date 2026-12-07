@@ -21,6 +21,8 @@ pub const WM_STORE_ACTION: u32 = 0x8000 + 0x41;
 pub const WM_FEEDBACK_OPEN: u32 = 0x8000 + 0x42;
 pub const STORE_ACTION_UPDATE_NOW: usize = 1;
 pub const STORE_ACTION_DISMISS: usize = 2;
+/// 持久化待处理文件后的纯唤醒信号：只触发统一消费入口，不再携带重复动作。
+pub const STORE_ACTION_WAKE: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingAction {
@@ -69,7 +71,7 @@ struct Inner {
 pub struct Controller {
     hwnd: crate::win32::Handle,
     path: PathBuf,
-    pending_action_path: PathBuf,
+    pending_actions: RefCell<PendingActionConsumer>,
     inner: RefCell<Inner>,
     api: RefCell<Option<Api>>,
     in_api: Cell<bool>,
@@ -106,18 +108,52 @@ fn claim_pending_action_at(path: &std::path::Path) -> Option<PathBuf> {
     Some(claimed)
 }
 
-fn finish_claimed_pending_action(claimed: &std::path::Path) -> Option<PendingAction> {
-    let parsed = match std::fs::read_to_string(claimed) {
-        Ok(text) if text.len() <= 64 => PendingAction::parse(&text),
-        _ => None,
-    };
-    let _ = std::fs::remove_file(claimed);
-    parsed
+struct PendingActionConsumer {
+    path: PathBuf,
+    claimed: Option<PathBuf>,
 }
 
-fn take_pending_action_at(path: &std::path::Path) -> Option<PendingAction> {
-    let claimed = claim_pending_action_at(path)?;
-    finish_claimed_pending_action(&claimed)
+impl PendingActionConsumer {
+    fn new(path: PathBuf) -> Self {
+        Self { path, claimed: None }
+    }
+
+    /// 统一消费入口：
+    /// 1. 若上次已原子认领但遇到临时读锁（如允许重命名但暂禁读取的错误 32），优先重试已认领文件；
+    /// 2. 否则先用 `rename` 将公共待处理文件原子认领到本次消费独有路径；
+    /// 3. 仅在成功读出、文件消失或确认内容损坏/超长时清理认领文件；瞬态读错保留文件待下次恢复。
+    fn take(&mut self) -> Option<PendingAction> {
+        if self.path.as_os_str().is_empty() {
+            return None;
+        }
+        let claimed = match self.claimed.clone() {
+            Some(existing) => existing,
+            None => {
+                let next = claim_pending_action_at(&self.path)?;
+                self.claimed = Some(next.clone());
+                next
+            }
+        };
+        match std::fs::read_to_string(&claimed) {
+            Ok(text) => {
+                let _ = std::fs::remove_file(&claimed);
+                self.claimed = None;
+                (text.len() <= 64)
+                    .then(|| PendingAction::parse(&text))
+                    .flatten()
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                self.claimed = None;
+                None
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
+                let _ = std::fs::remove_file(&claimed);
+                self.claimed = None;
+                None
+            }
+            Err(_) => None,
+        }
+    }
 }
 
 pub fn save_pending_action(action: PendingAction) -> Result<(), String> {
@@ -193,7 +229,7 @@ impl Controller {
         Self {
             hwnd: std::ptr::null_mut(),
             path: PathBuf::new(),
-            pending_action_path: PathBuf::new(),
+            pending_actions: RefCell::new(PendingActionConsumer::new(PathBuf::new())),
             inner: RefCell::new(Inner {
                 state: State::new(
                     Record::default().for_version(crate::gui::APP_VERSION),
@@ -221,7 +257,7 @@ impl Controller {
         Self {
             hwnd,
             path,
-            pending_action_path,
+            pending_actions: RefCell::new(PendingActionConsumer::new(pending_action_path)),
             inner: RefCell::new(Inner {
                 state: State::new(record, supported),
                 pending: None,
@@ -494,10 +530,7 @@ impl Controller {
     /// 消费通知协议进程在主窗口尚未就绪时持久化留下的待处理动作；
     /// 若待处理动作为跳转反馈详情，返回对应议题号交由 GUI 弹出反馈窗口。
     pub fn consume_pending_action(&self) -> Option<u64> {
-        if self.pending_action_path.as_os_str().is_empty() {
-            return None;
-        }
-        let action = take_pending_action_at(&self.pending_action_path)?;
+        let action = self.pending_actions.borrow_mut().take()?;
         match action {
             PendingAction::OpenFeedback(day, number) => {
                 return (day == local_day()).then_some(number);
@@ -757,8 +790,8 @@ mod tests {
         let today = local_day();
 
         save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
-        let mut controller = Controller::for_test_phase(Phase::Checking);
-        controller.pending_action_path = path.clone();
+        let controller = Controller::for_test_phase(Phase::Checking);
+        *controller.pending_actions.borrow_mut() = PendingActionConsumer::new(path.clone());
         controller.consume_pending_action();
         assert!(!path.exists());
         assert!(controller.inner.borrow().state.pending_update);
@@ -766,8 +799,8 @@ mod tests {
 
         // 旧日期的 UpdateNow 不应被误触发；同日 Dismiss 应写入状态并清理待处理文件。
         save_pending_action_at(&path, PendingAction::UpdateNow(20200101)).unwrap();
-        let mut stale = Controller::for_test_phase(Phase::Idle);
-        stale.pending_action_path = path.clone();
+        let stale = Controller::for_test_phase(Phase::Idle);
+        *stale.pending_actions.borrow_mut() = PendingActionConsumer::new(path.clone());
         stale.consume_pending_action();
         assert!(!path.exists());
         assert!(!stale.inner.borrow().state.pending_update);
@@ -778,7 +811,7 @@ mod tests {
             "xbattery-store-pending-cache-{}.json",
             std::process::id()
         ));
-        dismiss_ctrl.pending_action_path = path.clone();
+        *dismiss_ctrl.pending_actions.borrow_mut() = PendingActionConsumer::new(path.clone());
         dismiss_ctrl.consume_pending_action();
         let _ = std::fs::remove_file(&dismiss_ctrl.path);
         assert!(!path.exists());
@@ -786,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_action_atomic_claim_preserves_concurrent_write_and_blocks_undeletable_duplicate() {
+    fn pending_action_atomic_claim_preserves_concurrent_write_and_recovers_from_locks() {
         use std::os::windows::fs::OpenOptionsExt;
 
         let dir = std::env::temp_dir();
@@ -797,29 +830,62 @@ mod tests {
         // 1. 消费者认领旧动作 A 后、清理前，生产者通过真实 write_atomic 写入新动作 B：
         // 清理 A 绝不能误删 B，后续消费必须仍能取到 B。
         save_pending_action_at(&path, PendingAction::Dismiss(today)).unwrap();
+        let mut consumer = PendingActionConsumer::new(path.clone());
         let claimed = claim_pending_action_at(&path).expect("should claim action A");
+        consumer.claimed = Some(claimed.clone());
         save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
-        assert_eq!(finish_claimed_pending_action(&claimed), Some(PendingAction::Dismiss(today)));
+        assert_eq!(consumer.take(), Some(PendingAction::Dismiss(today)));
         assert!(!claimed.exists());
         assert!(path.exists(), "new action B must survive A cleanup");
-        assert_eq!(take_pending_action_at(&path), Some(PendingAction::UpdateNow(today)));
+        assert_eq!(consumer.take(), Some(PendingAction::UpdateNow(today)));
         assert!(!path.exists());
 
         // 2. 真实 Windows 文件句柄共享读写但禁止删除（无 FILE_SHARE_DELETE）：
         // 无法原子认领时必须返回 None，不得反复消费未取得所有权的旧动作；释放句柄后再正常消费一次。
         save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
-        let lock_handle = std::fs::OpenOptions::new()
+        let no_delete = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0x0000_0001 | 0x0000_0002)
             .open(&path)
             .unwrap();
-        assert_eq!(take_pending_action_at(&path), None);
-        assert_eq!(take_pending_action_at(&path), None);
+        assert_eq!(consumer.take(), None);
+        assert_eq!(consumer.take(), None);
         assert!(path.exists());
-        drop(lock_handle);
+        drop(no_delete);
 
-        assert_eq!(take_pending_action_at(&path), Some(PendingAction::UpdateNow(today)));
-        assert_eq!(take_pending_action_at(&path), None);
+        assert_eq!(consumer.take(), Some(PendingAction::UpdateNow(today)));
+        assert_eq!(consumer.take(), None);
         assert!(!path.exists());
+
+        // 3. 真实 Windows 文件句柄允许重命名但暂时禁止读取（仅 FILE_SHARE_WRITE | FILE_SHARE_DELETE）：
+        // rename 认领成功但 read_to_string 返回错误 32 时，绝不能删除认领文件；释放句柄后应自动恢复读取。
+        save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
+        let no_read = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x0000_0002 | 0x0000_0004)
+            .open(&path)
+            .unwrap();
+        assert_eq!(consumer.take(), None);
+        let retained = consumer.claimed.clone().expect("claimed path must be retained for retry");
+        assert!(retained.exists(), "transient read error must not delete claimed file");
+        drop(no_read);
+
+        assert_eq!(consumer.take(), Some(PendingAction::UpdateNow(today)));
+        assert!(consumer.claimed.is_none());
+        assert!(!retained.exists());
+
+        // 4. 取消更新后收到迟到的唤醒信号（或先唤醒消费、取消后再 tick），绝不得再次触发更新。
+        save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
+        let ctrl = Controller::for_test_phase(Phase::Checking);
+        *ctrl.pending_actions.borrow_mut() = PendingActionConsumer::new(path.clone());
+        ctrl.consume_pending_action();
+        assert!(ctrl.inner.borrow().state.pending_update);
+        ctrl.cancel();
+        assert_eq!(ctrl.view().phase, Phase::Canceled);
+        assert!(!ctrl.inner.borrow().state.pending_update);
+        // 模拟迟到的 STORE_ACTION_WAKE 再次触发统一消费入口：文件已消费完毕，不得重启更新。
+        ctrl.consume_pending_action();
+        assert_eq!(ctrl.view().phase, Phase::Canceled);
+        assert!(!ctrl.inner.borrow().state.pending_update);
     }
 }

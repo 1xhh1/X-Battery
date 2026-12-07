@@ -234,7 +234,8 @@ fn post_feedback_open(number: u64) -> bool {
 }
 
 /// 当协议进程撞上已有实例（但对方可能刚拿到互斥锁、尚未创建主窗口）时的可靠交接：
-/// 优先直接投递窗口消息；窗口未就绪或投递失败时，必须持久化待处理动作并确认成功，否则返回失败码。
+/// 优先直接投递窗口消息；窗口未就绪或投递失败时，先持久化待处理动作，
+/// 持久化成功后仅发送纯唤醒信号 `STORE_ACTION_WAKE`（由主实例统一消费，杜绝双路重复触发）。
 fn handoff_already_running_update_with<FPost, FSave>(
     mut try_post: FPost,
     mut persist_pending: FSave,
@@ -247,7 +248,7 @@ where
         return ExitCode::SUCCESS;
     }
     if persist_pending(store::PendingAction::UpdateNow(store::local_day())).is_ok() {
-        let _ = try_post(store::STORE_ACTION_UPDATE_NOW);
+        let _ = try_post(store::STORE_ACTION_WAKE);
         ExitCode::SUCCESS
     } else if try_post(store::STORE_ACTION_UPDATE_NOW) {
         ExitCode::SUCCESS
@@ -256,20 +257,22 @@ where
     }
 }
 
-fn handoff_already_running_feedback_with<FPost, FSave>(
+fn handoff_already_running_feedback_with<FPost, FWake, FSave>(
     number: u64,
     mut try_post: FPost,
+    mut wake: FWake,
     mut persist_pending: FSave,
 ) -> ExitCode
 where
     FPost: FnMut(u64) -> bool,
+    FWake: FnMut() -> bool,
     FSave: FnMut(store::PendingAction) -> Result<(), String>,
 {
     if try_post(number) {
         return ExitCode::SUCCESS;
     }
     if persist_pending(store::PendingAction::OpenFeedback(store::local_day(), number)).is_ok() {
-        let _ = try_post(number);
+        let _ = wake();
         ExitCode::SUCCESS
     } else if try_post(number) {
         ExitCode::SUCCESS
@@ -306,7 +309,7 @@ where
                 return ExitCode::SUCCESS;
             }
             if dismiss_offline().is_ok() {
-                let _ = try_post(store::STORE_ACTION_DISMISS);
+                let _ = try_post(store::STORE_ACTION_WAKE);
                 ExitCode::SUCCESS
             } else if try_post(store::STORE_ACTION_DISMISS) {
                 ExitCode::SUCCESS
@@ -470,6 +473,7 @@ fn run_gui(launch: GuiLaunch) -> ExitCode {
                 return handoff_already_running_feedback_with(
                     number,
                     post_feedback_open,
+                    || post_store_action(store::STORE_ACTION_WAKE),
                     store::save_pending_action,
                 );
             }
@@ -1074,11 +1078,13 @@ mod launch_tests {
         assert!(matches!(owner, Instance::Owner(_)));
 
         let persisted = Cell::new(None);
-        let posts = Cell::new(0usize);
+        let wake_posts = Cell::new(0usize);
+        let direct_posts = Cell::new(0usize);
         let code = dispatch_notification_action_with(
             NotificationAction::UpdateNow,
-            |_| {
-                posts.set(posts.get() + 1);
+            |msg| {
+                assert_eq!(msg, store::STORE_ACTION_UPDATE_NOW);
+                direct_posts.set(direct_posts.get() + 1);
                 false
             },
             |_| unreachable!(),
@@ -1089,8 +1095,13 @@ mod launch_tests {
                 });
                 assert!(matches!(dup, Instance::AlreadyRunning { activated: false }));
                 handoff_already_running_update_with(
-                    |_| {
-                        posts.set(posts.get() + 1);
+                    |msg| {
+                        if msg == store::STORE_ACTION_WAKE {
+                            wake_posts.set(wake_posts.get() + 1);
+                        } else {
+                            assert_eq!(msg, store::STORE_ACTION_UPDATE_NOW);
+                            direct_posts.set(direct_posts.get() + 1);
+                        }
                         false
                     },
                     |action| {
@@ -1103,13 +1114,20 @@ mod launch_tests {
         );
         assert_eq!(code, ExitCode::SUCCESS);
         assert!(matches!(persisted.get(), Some(store::PendingAction::UpdateNow(_))));
-        assert!(posts.get() >= 2);
+        assert_eq!(direct_posts.get(), 2);
+        // 持久化成功后仅发送纯唤醒信号 STORE_ACTION_WAKE，不再发送重复的 UpdateNow。
+        assert_eq!(wake_posts.get(), 1);
 
-        // 反馈通知在无 HWND 时同样可靠持久化 OpenFeedback(day, 18)。
+        // 反馈通知在无 HWND 时同样可靠持久化 OpenFeedback(day, 18) 且仅发纯唤醒信号。
         let fb_saved = Cell::new(None);
+        let fb_wakes = Cell::new(0usize);
         let fb_code = handoff_already_running_feedback_with(
             18,
             |_| false,
+            || {
+                fb_wakes.set(fb_wakes.get() + 1);
+                false
+            },
             |action| {
                 fb_saved.set(Some(action));
                 Ok(())
@@ -1117,8 +1135,9 @@ mod launch_tests {
         );
         assert_eq!(fb_code, ExitCode::SUCCESS);
         assert!(matches!(fb_saved.get(), Some(store::PendingAction::OpenFeedback(_, 18))));
+        assert_eq!(fb_wakes.get(), 1);
         assert_eq!(
-            handoff_already_running_feedback_with(18, |_| false, |_| Err("io".into())),
+            handoff_already_running_feedback_with(18, |_| false, || false, |_| Err("io".into())),
             ExitCode::FAILURE
         );
 

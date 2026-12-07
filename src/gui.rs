@@ -2742,17 +2742,22 @@ pub fn run(
                 return Some(0);
             }
             if msg == crate::store::WM_STORE_ACTION {
-                // 通知按钮通过内部协议投递动作，全程在后台执行，绝不强行弹出主窗口。
+                // 通知按钮通过内部协议投递动作，全程在后台执行，绝不强行弹出主窗口；
+                // STORE_ACTION_WAKE 仅唤醒统一持久化消费入口，避免双路重复触发。
                 if wp == crate::store::STORE_ACTION_UPDATE_NOW {
                     store_min.controller.request_update();
-                    if store_min.polling() && !store_fast_timer.replace(true) {
-                        unsafe { win32::SetTimer(hwnd, STORE_TIMER, 200, 0); }
-                    }
-                    canvas_min.invalidate();
                 } else if wp == crate::store::STORE_ACTION_DISMISS {
                     store_min.controller.dismiss();
-                    canvas_min.invalidate();
+                } else if wp == crate::store::STORE_ACTION_WAKE {
+                    if let Some(number) = store_min.controller.consume_pending_action() {
+                        pending_feedback_open_min.set(Some(number));
+                        sender_min.notice();
+                    }
                 }
+                if store_min.polling() && !store_fast_timer.replace(true) {
+                    unsafe { win32::SetTimer(hwnd, STORE_TIMER, 200, 0); }
+                }
+                canvas_min.invalidate();
                 return Some(0);
             }
             if msg == crate::store::WM_FEEDBACK_OPEN {
