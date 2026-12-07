@@ -3651,6 +3651,34 @@ use super::store_updates::StorePreparation;
         assert!(dpi2.writable);
         assert_eq!(dpi2.stages.len(), 2);
     }
+
+    #[test]
+    fn paint_snapshot_captures_all_fields_in_single_lock_without_deadlock() {
+        let shared = Arc::new(Mutex::new(Shared::new(Settings::default())));
+        {
+            let mut s = lock_shared(&shared);
+            s.discovery_pending.insert(BackendId::Logitech);
+            s.feedback_unread = 3;
+            s.source_busy.insert(BackendId::Logitech);
+            s.publish_additional(
+                BackendId::Logitech,
+                vec![snapshot(BackendId::Logitech, "dev-logi", 82)],
+                0,
+                1,
+            );
+        }
+        let mut ui = crate::ui::widget::Ui::default();
+        ui.selected_device = Some("dev-logi".into());
+
+        let snap = capture_paint_snapshot(&shared, &mut ui);
+        assert!(snap.discovery_pending);
+        assert_eq!(snap.feedback_unread, 3);
+        assert_eq!(snap.readings.len(), 1);
+        assert!(snap.record.is_some());
+        assert!(!snap.err_text.is_empty());
+        // 快照返回后共享锁必须已经释放，否则会再次引发 UI 线程死锁。
+        assert!(shared.try_lock().is_ok());
+    }
 }
 
 mod tray_click_tests {
