@@ -92,6 +92,7 @@ pub struct Record {
     pub available: bool,
     pub dismissed_day: Option<u32>,
     pub prompted_day: Option<u32>,
+    pub notified_day: Option<u32>,
 }
 
 impl Record {
@@ -187,6 +188,7 @@ impl State {
         if self.check_kind == CheckKind::Manual {
             self.record.dismissed_day = None;
             self.record.prompted_day = None;
+            self.record.notified_day = None;
         }
     }
 
@@ -223,6 +225,19 @@ impl State {
             return false;
         }
         self.record.prompted_day = Some(day);
+        true
+    }
+
+    /// 后台静默检测到新版本且主窗口不在前台时，每天最多触发一次 Windows 系统通知。
+    pub fn take_notification(&mut self, main_active: bool, day: u32) -> bool {
+        if main_active
+            || self.phase != Phase::Available
+            || !self.view(day).home_visible
+            || self.record.notified_day == Some(day)
+        {
+            return false;
+        }
+        self.record.notified_day = Some(day);
         true
     }
 
@@ -457,5 +472,22 @@ mod tests {
             state.phase = phase;
             assert!(!state.take_prompt(true, 20261127));
         }
+    }
+
+    #[test]
+    fn background_notification_fires_once_per_day_only_when_window_not_active() {
+        let mut state = State::new(record(), true);
+        state.checked(true, 20261207);
+        // 主窗口在前台时不重复发系统通知
+        assert!(!state.take_notification(true, 20261207));
+        // 后台态当天仅发一次，重启后当天不再重复
+        assert!(state.take_notification(false, 20261207));
+        assert!(!state.take_notification(false, 20261207));
+        let mut restarted = State::new(state.record.clone(), true);
+        assert!(!restarted.take_notification(false, 20261207));
+        // 次日可再次提醒，但点过“稍后”当天静默
+        restarted.dismiss(20261208);
+        assert!(!restarted.take_notification(false, 20261208));
+        assert!(restarted.take_notification(false, 20261209));
     }
 }

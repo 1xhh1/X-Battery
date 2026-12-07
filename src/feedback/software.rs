@@ -112,6 +112,7 @@ fn operation(value: &str) -> &'static str {
         "store_restart_helper_failed" => "store_restart_helper_failed",
         "low_battery_notification_failed" => "low_battery_notification_failed",
         "full_battery_notification_failed" => "full_battery_notification_failed",
+        "store_update_notification_failed" => "store_update_notification_failed",
         "taskbar_widget_unavailable" => "taskbar_widget_unavailable",
         "taskbar_widget_position_failed" => "taskbar_widget_position_failed",
         "taskbar_widget_register_failed" => "taskbar_widget_register_failed",
@@ -291,7 +292,9 @@ impl Event<'_> {
         }
         let fixed_hresult = match self.operation {
             "store_restart_registration_failed" => Some(value),
-            "low_battery_notification_failed" | "full_battery_notification_failed" => value
+            "low_battery_notification_failed"
+            | "full_battery_notification_failed"
+            | "store_update_notification_failed" => value
                 .strip_prefix("显示系统通知失败：")
                 .or_else(|| value.strip_prefix("RoInitialize 失败：")),
             _ => None,

@@ -322,6 +322,12 @@ impl Controller {
         show
     }
 
+    pub fn take_notification(&self, main_active: bool) -> bool {
+        let notify = self.inner.borrow_mut().state.take_notification(main_active, local_day());
+        if notify { self.save(); }
+        notify
+    }
+
     pub fn cancel(&self) {
         if self.in_api.get() || self.installing() || self.view().phase == Phase::Unsupported {
             return;

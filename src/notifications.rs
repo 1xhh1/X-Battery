@@ -47,6 +47,14 @@ fn full_toast_xml(device_name: &str) -> String {
     }
 }
 
+fn update_toast_xml() -> &'static str {
+    if crate::i18n::english() {
+        "<toast><visual><binding template=\"ToastGeneric\"><text>Update available</text><text>A new version of X-Battery is available in Microsoft Store. Click to open and update.</text></binding></visual><audio silent=\"true\"/></toast>"
+    } else {
+        "<toast><visual><binding template=\"ToastGeneric\"><text>发现新版本</text><text>X-Battery 在微软商店有可用更新，点击打开主窗口即可一键更新。</text></binding></visual><audio silent=\"true\"/></toast>"
+    }
+}
+
 fn notification(device_key: &str, device_name: &str, level: u8, threshold: u8) -> windows::core::Result<ToastNotification> {
     let document: XmlDocument = unsafe {
         windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
@@ -71,6 +79,17 @@ fn full_notification(device_key: &str, device_name: &str) -> windows::core::Resu
     Ok(toast)
 }
 
+fn update_notification() -> windows::core::Result<ToastNotification> {
+    let document: XmlDocument = unsafe {
+        windows::Win32::System::WinRT::RoActivateInstance(&HSTRING::from("Windows.Data.Xml.Dom.XmlDocument"))
+    }?.cast()?;
+    document.LoadXml(&HSTRING::from(update_toast_xml()))?;
+    let toast = ToastNotification::CreateToastNotification(&document)?;
+    toast.SetTag(&HSTRING::from("store-update"))?;
+    toast.SetGroup(&HSTRING::from("app-update"))?;
+    Ok(toast)
+}
+
 pub fn show_low_battery(device_key: &str, device_name: &str, level: u8, threshold: u8) -> Result<(), String> {
     if !supported() {
         return Err("当前非微软商店版，暂不支持触发 Windows 低电量系统通知".into());
@@ -90,6 +109,19 @@ pub fn show_full_battery(device_key: &str, device_name: &str) -> Result<(), Stri
     let _apartment = crate::winrt::Apartment::open()?;
     let result = (|| -> windows::core::Result<()> {
         let toast = full_notification(device_key, device_name)?;
+        ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
+    })();
+    result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
+}
+
+/// 检测到微软商店有新版本时发送系统 Toast 通知（静音不打扰，点击自动唤起主窗口）。
+pub fn show_update_available() -> Result<(), String> {
+    if !supported() {
+        return Err("当前非微软商店版，暂不支持触发 Windows 更新系统通知".into());
+    }
+    let _apartment = crate::winrt::Apartment::open()?;
+    let result = (|| -> windows::core::Result<()> {
+        let toast = update_notification()?;
         ToastNotificationManager::CreateToastNotifier()?.Show(&toast)
     })();
     result.map_err(|error| format!("显示系统通知失败：0x{:08X}", error.code().0 as u32))
@@ -129,6 +161,11 @@ mod tests {
             let full_xml = full.Content().unwrap().GetXml().unwrap().to_string_lossy();
             assert!(full_xml.contains("&lt;"));
             assert!(full_xml.contains("100%"));
+            let update = update_notification().unwrap();
+            assert_eq!(update.Tag().unwrap().to_string_lossy(), "store-update");
+            assert_eq!(update.Group().unwrap().to_string_lossy(), "app-update");
+            let update_xml = update.Content().unwrap().GetXml().unwrap().to_string_lossy();
+            assert!(update_xml.contains("X-Battery"));
         }).join().unwrap();
     }
 }

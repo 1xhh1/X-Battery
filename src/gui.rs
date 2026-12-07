@@ -2728,6 +2728,15 @@ pub fn run(start_hidden: bool, after_update: bool) -> Result<(), String> {
                         canvas_min.focus();
                         canvas_min.invalidate();
                     }
+                    if crate::notifications::supported()
+                        && store_min.controller.take_notification(main_active)
+                    {
+                        std::thread::spawn(|| {
+                            if let Err(error) = crate::notifications::show_update_available() {
+                                crate::diagnostics::event_once("store_update_notification_failed", &error);
+                            }
+                        });
+                    }
                     if let Some(error) = error {
                         canvas_min.with_ui_mut(|ui| ui.set_status(format!("{} {error}", crate::ui::feedback::text("✘ 更新准备失败：", "✘ Update preparation failed:"))));
                         canvas_min.set_animating(true);
