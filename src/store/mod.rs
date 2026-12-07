@@ -83,17 +83,33 @@ fn save_pending_action_at(path: &std::path::Path, action: PendingAction) -> Resu
     crate::paths::write_atomic(path, action.encode().as_bytes())
 }
 
-fn take_pending_action_at(path: &std::path::Path) -> Option<PendingAction> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) if text.len() <= 64 => text,
-        Ok(_) => {
-            let _ = std::fs::remove_file(path);
-            return None;
-        }
-        Err(_) => return None,
+static PENDING_CLAIM_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 先把公共待处理文件原子移动到本进程本次消费独有的路径以取得所有权；
+/// 若文件不存在或被禁止删除/重命名的句柄占用，直接返回 `None`，避免重复消费或误删新写入动作。
+fn claim_pending_action_at(path: &std::path::Path) -> Option<PathBuf> {
+    let seq = PENDING_CLAIM_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = path.file_name()?.to_string_lossy();
+    let claimed = path.with_file_name(format!(
+        "{name}.claim-{}-{seq}.tmp",
+        std::process::id(),
+    ));
+    std::fs::rename(path, &claimed).ok()?;
+    Some(claimed)
+}
+
+fn finish_claimed_pending_action(claimed: &std::path::Path) -> Option<PendingAction> {
+    let parsed = match std::fs::read_to_string(claimed) {
+        Ok(text) if text.len() <= 64 => PendingAction::parse(&text),
+        _ => None,
     };
-    let _ = std::fs::remove_file(path);
-    PendingAction::parse(&text)
+    let _ = std::fs::remove_file(claimed);
+    parsed
+}
+
+fn take_pending_action_at(path: &std::path::Path) -> Option<PendingAction> {
+    let claimed = claim_pending_action_at(path)?;
+    finish_claimed_pending_action(&claimed)
 }
 
 pub fn save_pending_action(action: PendingAction) -> Result<(), String> {
@@ -748,5 +764,43 @@ mod tests {
         let _ = std::fs::remove_file(&dismiss_ctrl.path);
         assert!(!path.exists());
         assert_eq!(dismiss_ctrl.inner.borrow().state.record.dismissed_day, Some(today));
+    }
+
+    #[test]
+    fn pending_action_atomic_claim_preserves_concurrent_write_and_blocks_undeletable_duplicate() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("xbattery-store-claim-race-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let today = local_day();
+
+        // 1. 消费者认领旧动作 A 后、清理前，生产者通过真实 write_atomic 写入新动作 B：
+        // 清理 A 绝不能误删 B，后续消费必须仍能取到 B。
+        save_pending_action_at(&path, PendingAction::Dismiss(today)).unwrap();
+        let claimed = claim_pending_action_at(&path).expect("should claim action A");
+        save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
+        assert_eq!(finish_claimed_pending_action(&claimed), Some(PendingAction::Dismiss(today)));
+        assert!(!claimed.exists());
+        assert!(path.exists(), "new action B must survive A cleanup");
+        assert_eq!(take_pending_action_at(&path), Some(PendingAction::UpdateNow(today)));
+        assert!(!path.exists());
+
+        // 2. 真实 Windows 文件句柄共享读写但禁止删除（无 FILE_SHARE_DELETE）：
+        // 无法原子认领时必须返回 None，不得反复消费未取得所有权的旧动作；释放句柄后再正常消费一次。
+        save_pending_action_at(&path, PendingAction::UpdateNow(today)).unwrap();
+        let lock_handle = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x0000_0001 | 0x0000_0002)
+            .open(&path)
+            .unwrap();
+        assert_eq!(take_pending_action_at(&path), None);
+        assert_eq!(take_pending_action_at(&path), None);
+        assert!(path.exists());
+        drop(lock_handle);
+
+        assert_eq!(take_pending_action_at(&path), Some(PendingAction::UpdateNow(today)));
+        assert_eq!(take_pending_action_at(&path), None);
+        assert!(!path.exists());
     }
 }
