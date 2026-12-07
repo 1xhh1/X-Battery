@@ -141,11 +141,10 @@
 2. **Quick view &amp; controls**: Click the taskbar battery strip or numeric tray icon to open quick view, or double-click for the main window. Left-click any device to expand its inline controls/drawer, or right-click to jump straight to Device Details.
 3. **Customize**: Rename devices, override icons, toggle taskbar visibility and set per-device low-battery thresholds in device details; adjust taskbar side (Left / Right), global low-battery threshold, full-charge alerts, theme, language (Follow system / 简体中文 / English), refresh interval and startup behavior in **Settings**.
 
-### Latest Release `v1.5.9`
+### Latest Release `v1.5.10`
 
-- Improve the About page Check for updates button layout and Microsoft Store update card spacing for a cleaner, more compact appearance.
-- Add model recognition, DPI stage controls, and polling rate support for ATK A9 Ultimate, ATK MAD R series, VXE R1 series, and additional ATK F1/X1/Z1/U2/A9 mice.
-- Expand ATK and VXE NANO receiver and wired mouse support with charging status, voltage reporting, and DPI and polling rate controls for supported models. See the [full changelog](../CHANGELOG.md).
+- Fix an issue where some wireless mice such as EWEADN S9 V2 Ultimate appeared twice in the device list.
+- Improve cross-backend channel deduplication so the same mouse is not listed more than once. See the [full changelog](../CHANGELOG.md).
 
 <a id="requirements"></a>
 
