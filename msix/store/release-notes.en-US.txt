@@ -1,4 +1,5 @@
-1.5.8
+1.5.9
 
-- Add a system tray icon style option to switch between live battery digits and the X-Battery app icon.
-- Improve taskbar battery strip placement to automatically avoid overlapping third-party taskbar widgets, overlays, and floating monitors.
+- Improve the About page Check for updates button layout and Microsoft Store update card spacing for a cleaner, more compact appearance.
+- Add model recognition, DPI stage controls, and polling rate support for ATK A9 Ultimate, ATK MAD R series, VXE R1 series, and additional ATK F1/X1/Z1/U2/A9 mice.
+- Expand ATK and VXE NANO receiver and wired mouse support with charging status, voltage reporting, and DPI and polling rate controls for supported models.
