@@ -308,7 +308,8 @@ impl<C: Channel> Session<C> {
         ))))
     }
 
-    fn battery(&mut self) -> Result<Option<Battery>, String> {
+    /// `key` 是这台设备的稳定标识，电压估算的稳定状态按它分开保存。
+    fn battery(&mut self, key: &str) -> Result<Option<Battery>, String> {
         if self.legacy {
             for register in [0x0d, 0x07] {
                 if let Ok(payload) = self.read_register(self.address, u16::from(register), &[]) {
@@ -327,7 +328,10 @@ impl<C: Channel> Session<C> {
         ] {
             if let Ok(Some(index)) = self.feature(id) {
                 if let Ok(payload) = self.request(index, function, &[]) {
-                    if let Some(battery) = decode_battery(id, &payload) {
+                    if let Some(mut battery) = decode_battery(id, &payload) {
+                        if id == BATTERY_VOLTAGE {
+                            settle_voltage_estimate(key, &mut battery);
+                        }
                         if battery.percent.is_some() {
                             return Ok(Some(battery));
                         }
@@ -729,7 +733,7 @@ impl<C: Channel> Session<C> {
             target.key = key;
             target.verified_identity = true;
         }
-        let battery = self.battery()?;
+        let battery = self.battery(&target.key)?;
         let battery_at = battery.as_ref().map(|_| std::time::Instant::now());
         if !self.legacy && (detail || target.family == DeviceFamily::Unknown) {
             self.identify(&mut target);
@@ -1037,6 +1041,82 @@ fn voltage_percent(voltage_mv: u16) -> Option<u8> {
         return Some(((offset + span / 2) / span) as u8 + low);
     }
     None
+}
+
+/// 新读数要连续不变这么久，才替换已经对外给出的电压估算值。
+const ESTIMATE_SETTLE: std::time::Duration = std::time::Duration::from_secs(180);
+/// 与已给出值不同的读数最多压住这么久；它一直不稳定也照常更新。
+const ESTIMATE_HOLD_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// 让按电压折算的估算值等读数稳定后再变化。
+///
+/// 刚充完电拔线时电池电压会弛豫十几分钟（实测 G502 LIGHTSPEED 前 6 分钟掉了 90 mV，
+/// 之后还在每分钟掉一点），使用时的负载也会让电压下沉，折算出的百分比跟着一路下滑，
+/// 看上去像在一分钟一分钟地掉电。
+#[derive(Default)]
+struct EstimateHold {
+    /// 已对外给出的估算值。
+    shown: Option<u8>,
+    /// 上一次读数的时间，用来识别观测中断（设备休眠）。
+    sampled: Option<std::time::Instant>,
+    /// 当前读数及它开始连续不变的时间。
+    run: Option<(u8, std::time::Instant)>,
+    /// 与已给出值不同的读数从什么时候开始被压住。
+    pending: Option<std::time::Instant>,
+}
+
+impl EstimateHold {
+    /// 给出本次应对外的估算值。
+    fn accept(&mut self, raw: u8, now: std::time::Instant) -> u8 {
+        let elapsed = |at: std::time::Instant| now.saturating_duration_since(at);
+        // 两次读数间隔太久（设备休眠），这期间的弛豫无从判断，直接采用新读数。
+        let interrupted = self.sampled.is_some_and(|at| elapsed(at) >= ESTIMATE_SETTLE);
+        self.sampled = Some(now);
+        // 当前这个读数已经连续出现了多久。
+        let run = match self.run {
+            Some((value, start)) if value == raw => elapsed(start),
+            _ => {
+                self.run = Some((raw, now));
+                std::time::Duration::ZERO
+            }
+        };
+        let Some(shown) = self.shown else {
+            self.shown = Some(raw);
+            return raw;
+        };
+        if raw == shown {
+            self.pending = None;
+            return raw;
+        }
+        let held = self.pending.get_or_insert(now);
+        if interrupted || run >= ESTIMATE_SETTLE || elapsed(*held) >= ESTIMATE_HOLD_LIMIT {
+            self.shown = Some(raw);
+            self.pending = None;
+            return raw;
+        }
+        shown
+    }
+}
+
+/// 电压折算值经 [`EstimateHold`] 平滑后才对外给出。充电读数没有估算值，顺便清掉状态，
+/// 让拔线后的第一个读数成为新的基准。
+fn settle_voltage_estimate(key: &str, battery: &mut Battery) {
+    let state = estimate_hold(key);
+    let mut hold = state.lock().unwrap_or_else(|p| p.into_inner());
+    match (battery.estimated_percent, battery.charging) {
+        (Some(raw), _) => {
+            battery.estimated_percent = Some(hold.accept(raw, std::time::Instant::now()));
+        }
+        (None, Some(true)) => *hold = EstimateHold::default(),
+        _ => {}
+    }
+}
+
+fn estimate_hold(key: &str) -> std::sync::Arc<std::sync::Mutex<EstimateHold>> {
+    static HOLDS: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String,
+        std::sync::Arc<std::sync::Mutex<EstimateHold>>>>> = std::sync::OnceLock::new();
+    let mut holds = HOLDS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
+    holds.entry(key.to_string()).or_default().clone()
 }
 
 fn decode_current_dpi(data: &[u8]) -> Option<u16> {
@@ -2466,7 +2546,7 @@ mod tests {
             data(2, 0, &[], &[75, 20, 0]),
         ]);
         let mut session = Session::from_channel(channel, &target()).unwrap();
-        let battery = session.battery().unwrap().unwrap();
+        let battery = session.battery("test-battery").unwrap().unwrap();
         assert_eq!(battery.percent, Some(75));
         assert!(!battery.approximate);
         assert!(steps.lock().unwrap().is_empty());
@@ -2482,7 +2562,7 @@ mod tests {
             data(0, 0, &[0x10, 1], &[0]),
         ]);
         let mut session = Session::from_channel(channel, &target()).unwrap();
-        let battery = session.battery().unwrap().unwrap();
+        let battery = session.battery("test-battery").unwrap().unwrap();
         assert_eq!(battery.percent, None);
         assert_eq!(battery.level, Some(BatteryLevel::Low));
         assert!(steps.lock().unwrap().is_empty());
@@ -2600,6 +2680,99 @@ mod tests {
         assert_eq!(full.percent, None);
         assert_eq!(full.level, Some(BatteryLevel::Full));
         assert_eq!(full.display_percent().unwrap().label(true), "≈90%");
+    }
+    #[test]
+    fn voltage_estimate_waits_for_the_reading_to_settle() {
+        use std::time::{Duration, Instant};
+        let start = Instant::now();
+        let at = |seconds: u32| start + Duration::from_secs(u64::from(seconds));
+
+        // 实机 G502 LIGHTSPEED 拔线后每分钟一次的读数：电压弛豫让折算值一路下滑，
+        // 每 1～2 分钟掉一格的长尾巴也压得住，读数不变满 3 分钟才更新。
+        let recorded = [
+            (0, 70), (80, 61), (140, 59), (201, 58), (261, 57), (323, 54), (478, 54), (598, 54),
+            (666, 53), (786, 53), (847, 52), (913, 51), (1024, 50), (1144, 50), (1264, 50),
+        ];
+        let mut hold = EstimateHold::default();
+        let shown: Vec<u8> = recorded.iter().map(|(seconds, raw)| hold.accept(*raw, at(*seconds))).collect();
+        assert_eq!(shown, [70, 70, 70, 70, 70, 70, 70, 54, 54, 54, 54, 54, 54, 54, 50]);
+
+        // 刷新间隔调到 5 秒、每 24 秒只掉一格时同样压得住：中间值一个都不对外给出。
+        let mut hold = EstimateHold::default();
+        let mut shown = Vec::new();
+        for step in 0..=90u32 {
+            let seconds = step * 5;
+            let raw = 70u8.saturating_sub((seconds / 24) as u8).max(60);
+            shown.push((seconds, hold.accept(raw, at(seconds))));
+        }
+        assert!(shown.iter().take(60).all(|(_, value)| *value == 70));
+        assert!(shown.iter().all(|(_, value)| matches!(value, 70 | 60)));
+        assert_eq!(shown.last(), Some(&(450, 60)));
+
+        // 真实的缓慢放电：读数变化后停住 3 分钟就更新。
+        let mut hold = EstimateHold::default();
+        let shown: Vec<u8> = [(0, 54), (60, 52), (120, 52), (180, 52), (240, 52)]
+            .iter().map(|(seconds, raw)| hold.accept(*raw, at(*seconds))).collect();
+        assert_eq!(shown, [54, 54, 54, 54, 52]);
+        // 设备休眠后读数间隔太久，无从判断弛豫，直接采用新读数。
+        assert_eq!(hold.accept(40, at(900)), 40);
+
+        // 读数一直不稳定也不会卡死：与已给出值不同的读数最多被压 10 分钟。
+        let mut hold = EstimateHold::default();
+        let shown: Vec<u8> = (0..=12u32)
+            .map(|minute| hold.accept(70u8.saturating_sub(3 * minute as u8), at(minute * 60)))
+            .collect();
+        assert_eq!(shown, [70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 37, 37]);
+
+        // 读数长时间没动之后的短暂下沉不算数：压住的计时从新读数出现才开始，
+        // 负载一来一回时显示不会跟着跳；下沉持续 3 分钟才采纳。
+        let mut hold = EstimateHold::default();
+        let recorded = [(0, 54), (3600, 54), (3660, 50), (3720, 54), (3780, 50), (3840, 50), (3900, 50), (3960, 50)];
+        let shown: Vec<u8> = recorded.iter().map(|(seconds, raw)| hold.accept(*raw, at(*seconds))).collect();
+        assert_eq!(shown, [54, 54, 54, 54, 54, 54, 54, 50]);
+    }
+    #[test]
+    fn voltage_estimate_is_settled_per_device_across_reads() {
+        // 每次读取都新建会话，稳定状态按设备保存在进程里。
+        let read = |device: &str, payload: &[u8]| {
+            let interface = HidInterface {
+                path: format!("test-channel-{device}"),
+                ..target().hid().unwrap().clone()
+            };
+            let target = Target::new(BackendId::Logitech, &interface, 0xff);
+            let (channel, steps) = channel(vec![
+                ping(),
+                // 身份查询失败：设备键取自接口路径，每台测试设备各不相同。
+                Step {
+                    address: None,
+                    feature: 0,
+                    function: 0,
+                    parameters: vec![0, 3],
+                    reply: Reply::Error(0xff, 2),
+                },
+                data(0, 0, &[0x10, 4], &[0]),
+                data(0, 0, &[0x10, 0], &[0]),
+                data(0, 0, &[0x10, 1], &[6]),
+                data(6, 0, &[], payload),
+            ]);
+            let snapshot = Session::from_channel(channel, &target)
+                .unwrap()
+                .read_snapshot(&target, false)
+                .unwrap();
+            assert!(steps.lock().unwrap().is_empty());
+            snapshot.battery.unwrap()
+        };
+        // 3922 mV = 70%，3829 mV = 54%
+        assert_eq!(read("g502", &[0x0F, 0x52, 0x00]).display_percent().unwrap().label(true), "≈70%");
+        // 紧接着读到下滑值：先不对外给出，电压本身照常上报。
+        let held = read("g502", &[0x0E, 0xF5, 0x00]);
+        assert_eq!(held.voltage_mv, Some(3829));
+        assert_eq!(held.display_percent().unwrap().label(true), "≈70%");
+        // 充电读数清掉状态：之后的第一个读数成为新的基准。
+        assert!(read("g502", &[0x10, 0x60, 0x80]).display_percent().is_none());
+        assert_eq!(read("g502", &[0x0E, 0xF5, 0x00]).display_percent().unwrap().label(true), "≈54%");
+        // 另一台设备各有各的状态。
+        assert_eq!(read("g502-other", &[0x0E, 0xF5, 0x00]).display_percent().unwrap().label(true), "≈54%");
     }
     #[test]
     fn dpi_ranges_are_validated_before_any_device_write() {
